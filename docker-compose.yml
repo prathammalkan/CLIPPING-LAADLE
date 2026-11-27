@@ -1,0 +1,49 @@
+services:
+  motion:
+    build:
+      context: .
+      dockerfile: motion/Dockerfile
+    env_file:
+      - path: .env
+        required: false
+      - path: .env.local
+        required: false
+    environment:
+      - PORT=3000
+      - DATA_DIR=/data
+    volumes:
+      - ./data:/data
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    env_file:
+      - path: .env
+        required: false
+      - path: .env.local
+        required: false
+    environment:
+      - DATA_DIR=/data
+      - MOTION_URL=http://motion:3000
+    volumes:
+      - ./data:/data
+    depends_on:
+      - motion
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    depends_on:
+      - backend
+      - motion
+    ports:
+      - "5173:80"
+    volumes:
+      - ./data:/data:ro
+    restart: unless-stopped

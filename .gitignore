@@ -1,0 +1,56 @@
+# Environment & secrets (NEVER commit!)
+.env
+.env.local
+.env.*.local
+env.local
+*.env
+!.env.example
+
+# Sensitive cookies & OAuth tokens
+cookies.txt
+**/cookies.txt
+*cookies*.txt
+youtube_client_secret.json
+**/youtube_client_secret.json
+youtube_oauth.json
+**/youtube_oauth.json
+client_secret*.json
+
+# Local runtime data, logs & rendered media
+data/
+backend/data/
+*.mp4
+*.mov
+*.mkv
+*.avi
+*.webm
+*.wav
+*.mp3
+*.ogg
+*.ass
+*.srt
+*.vtt
+*.log
+*.tmp
+
+# Dependencies, virtual environments & build outputs
+node_modules/
+**/node_modules/
+backend/.venv/
+.venv/
+venv/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+frontend/dist/
+
+# Reference upstream clones & temp files
+reference-repos/
+motion/temp/
+extracted/supoclip/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

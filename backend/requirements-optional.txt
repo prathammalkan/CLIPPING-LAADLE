@@ -1,0 +1,4 @@
+# Optional heavy ML dependencies (~2.5 GB) for AI music/vocal stem separation (Demucs v4).
+# Audio cleaner works out of the box without these via FFmpeg spectral vocal isolation fallback.
+demucs>=4.0.0
+torch>=2.0.0

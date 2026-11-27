@@ -1,0 +1,247 @@
+{
+  "analyzed_at": "2026-11-18",
+  "source_directory": "reference-styles",
+  "video_count": 9,
+  "technical_baseline": {
+    "aspect_ratio": "9:16",
+    "reference_resolution": "720x1280",
+    "production_target_resolution": "1080x1920",
+    "fps": 30,
+    "codec": "h264 (yuv420p)",
+    "audio_format": "aac 44.1kHz/48kHz stereo",
+    "loudness_target_lufs": -14.1,
+    "true_peak_max_dbtp": -0.5,
+    "lra_storytelling_lu": [1.8, 3.2],
+    "lra_dialogue_lu": [6.5, 10.2]
+  },
+  "core_viral_formats": [
+    {
+      "id": "folk_mythology_katha",
+      "label": "Folk Manuscript & Puppet Mythology (Kapal Mochan)",
+      "reference_video": "Video-2693.mp4",
+      "duration_s": 80.7,
+      "wpm": 131.0,
+      "avg_shot_s": 11.5,
+      "language_pattern": "Hindi voiceover + UPPERCASE Hinglish bold gold-to-white serif captions + Devanagari calligraphic title stamps",
+      "palette": {
+        "parchment": "#dfcca4",
+        "terracotta": "#b68461",
+        "maroon_border": "#6a4645",
+        "night_indigo": "#1b1b24",
+        "gold_highlight": "#f2cf66",
+        "river_teal": "#3b6e7c"
+      },
+      "visual_primitives": [
+        "Ornate patterned vertical manuscript border on intro & outro frames",
+        "Circular medallion cover/outro frame with double gold ring & lotus petals",
+        "2D flat vector puppet-rigged mythological characters (jointed arms, head tilt, glowing eyes/aura)",
+        "Layered parallax props: scalloped folk clouds, lotus ponds, Himalayan triangles, Kashi temple shikhars, floating river diyas",
+        "Top-zone centered bold serif caption with dark radial vignette scrim + gold active-word gradient",
+        "Devanagari calligraphic accent stamp for key sacred nouns (ब्रह्महत्या, काशी, कपाल मोचन)"
+      ],
+      "script_arc": [
+        "0-6s: Cold shock hook ('Ek kata hua sir jo bhagwan ke haath se chipak gaya...')",
+        "6-25s: Backstory setup + dramatic deity reveal (visual attributes list)",
+        "25-42s: Inciting climax + curse/consequence manifestation",
+        "42-56s: Montage of suffering/journey across lokas & lunar moon-phase time passage",
+        "56-72s: Resolution at sacred place + naming origin",
+        "72-80s: Lingering modern-day legend punchline + ornate medallion outro"
+      ]
+    },
+    {
+      "id": "illuminated_kalamkari_epic",
+      "label": "Illuminated Shadow-Puppet & Gold-Leaf Epic (Rama's Ring)",
+      "reference_video": "Video-29761.mp4",
+      "duration_s": 84.3,
+      "wpm": 150.3,
+      "avg_shot_s": 4.7,
+      "language_pattern": "Hindi voiceover + Small-Caps English serif captions (cross-audience reach)",
+      "palette": {
+        "obsidian_temple": "#100f07",
+        "bronze_shadow": "#1f180c",
+        "antique_gold": "#8b7e3c",
+        "ochre_glow": "#6f5f2d",
+        "crimson_arch": "#7a1f16",
+        "ethereal_cyan": "#7be3c3"
+      },
+      "visual_primitives": [
+        "Volumetric radial candlelight & warm god-ray shafts through temple arches",
+        "Deep vignette framing with glowing oil diyas and tiny floating gold dust motes",
+        "High-contrast silhouette scenes (Yama shadow at door, Hanuman descending golden rope, Rama standing at threshold)",
+        "Geological cross-section camera pan descending from palace floor into underground Patala",
+        "Procedural dense particle/object accumulation (mountain of thousands of golden rings)",
+        "Rotating Dharma/Kaal-Chakra wheel + portal zoom-through inside a giant ring",
+        "Small-caps literary serif captions positioned cleanly in upper/lower third with mint/gold active-word tint"
+      ],
+      "script_arc": [
+        "0-14s: Cosmic dilemma hook (Death cannot reach Rama because Hanuman guards the door)",
+        "14-26s: Clever trigger action (Rama drops his ring into a glowing floor crack)",
+        "26-39s: Vertical journey into another realm (shrinking & diving down to Patala -> meeting Vasuki)",
+        "39-52s: Mind-bending visual reveal (a mountain of thousands of identical rings)",
+        "52-66s: Philosophical twist (every Yuga repeats; every ring is another Ramayana)",
+        "66-84s: Quiet emotional realization + poetic closing epigram ('Hari Anant, Hari Katha Ananta')"
+      ]
+    },
+    {
+      "id": "myth_dossier_explainer_cta",
+      "label": "Illustrated Mythology Explainer + Workflow Funnel CTA (Asura vs Rakshasa)",
+      "reference_video": "Video-74429.mp4",
+      "duration_s": 90.6,
+      "wpm": 139.9,
+      "avg_shot_s": 4.8,
+      "language_pattern": "Hindi narrative + Sanskrit Rigveda shloka citation + animated comment-DM CTA sequence",
+      "palette": {
+        "deep_plum_night": "#0b0811",
+        "crimson_ember": "#340d13",
+        "burnt_umber": "#40292b",
+        "parchment_palmleaf": "#bfa687",
+        "celestial_gold": "#e5b84b"
+      },
+      "visual_primitives": [
+        "Split-screen comparison with glowing vertical lightning divider (Ravana vs Hiranyakashipu)",
+        "Circular portrait medallion genealogy/family-tree node graph with glowing connecting lines",
+        "Palm-leaf manuscript (Tadpatra) scroll unfurling beside flickering clay diya",
+        "Animated Vedic yagna fire pit + nocturnal glowing-eye ambush silhouettes",
+        "End-screen 5-step ascending glowing staircase UI (Script -> Mic -> Character -> Clapperboard -> Music -> Phone preview)",
+        "Simulated Instagram comment input typing 'WORKFLOW' + DM card popup + Follow pill"
+      ],
+      "script_arc": [
+        "0-7s: Myth-busting contrast hook ('Ravana Rakshasa tha, lekin Hiranyakashipu Asura tha — dono ek nahi the!')",
+        "7-23s: Lineage & genealogy breakdown with node diagrams",
+        "23-32s: Comparative role definition (Deva rivals vs nocturnal disruptors)",
+        "32-52s: Primary-source twist (Rigveda verse quote showing original meaning of Asura)",
+        "52-74s: Contrast with Rakshasa lore + Agni as Rakshoha + later epics",
+        "74-90s: Explicit 5-step workflow tease + Comment 'WORKFLOW' + Follow automation CTA"
+      ]
+    },
+    {
+      "id": "viral_hook_plus_code_tutorial",
+      "label": "Viral Animation Hook + 3-Step Dark Tech Tutorial (Shani Dev -> Claude Code)",
+      "reference_video": "Video-9592.mp4",
+      "duration_s": 30.1,
+      "wpm": 135.0,
+      "avg_shot_s": 4.3,
+      "language_pattern": "First-person dramatic Hindi hook (0-10s) -> fast punchy Hinglish tech tutorial (10-30s)",
+      "palette": {
+        "midnight_navy": "#08091e",
+        "deep_indigo_grid": "#110f2c",
+        "crimson_palace": "#1c0507",
+        "amber_gold": "#f0b93b",
+        "cream_display": "#f6f2df"
+      },
+      "visual_primitives": [
+        "0-10s: Full-bleed dark mythological animation clip with subtle credit tag + thin Devanagari subtitles",
+        "10s Pattern Interrupt: Clip shrinks into tilted gold-bordered smartphone mockup over dark geometric star-grid",
+        "Animated social proof view counter rolling up ('5.8M+' -> '6M+ VIEWS')",
+        "Top 3-segment step progress bar + Condensed ALL-CAPS Display Title ('STEP 1 ANIMATION', 'STEP 2 VOICEOVER', 'STEP 3 RENDER + POST')",
+        "Dark rounded UI card mockups: CLI terminal typing prompt, TTS voice generator with animated gold audio waveform, MP4 progress bar + big gold POST pill",
+        "Search bar typing CTA ('copytox.com') + stamped kinetic badges ('COPY' 'PASTE' 'DONE!')"
+      ],
+      "script_arc": [
+        "0-10s: High-retention borrowed/demo animated hook (Shani Dev 1st-person POV)",
+        "10-14s: Social proof pivot ('Ye animation 6M+ views — aur ban sakta hai sirf X se!')",
+        "14-24s: Rapid 3-step blueprint (Step 1 Animation, Step 2 Voiceover, Step 3 Render + Post)",
+        "24-30s: Instant-gratification resource CTA ('Ready prompts? Copy karo, paste karo, done!')"
+      ]
+    },
+    {
+      "id": "framed_art_showcase_card",
+      "label": "Framed 16:9 Art / Music Film Showcase Card (Mughal Miniature & Vector Eyes)",
+      "reference_videos": ["Video-26142.mp4", "Video-56350.mp4"],
+      "duration_s": [16.3, 31.1],
+      "language_pattern": "Lyrical Punjabi/Hindi song audio (no voiceover) + minimal branded UI chrome + delayed CTA",
+      "palette_light": {
+        "bg": "#faf5e1",
+        "pattern": "#efe7cb",
+        "cta_red": "#d92b22",
+        "cta_yellow": "#f7d438",
+        "ink": "#5b483a"
+      },
+      "palette_ambient": {
+        "bg": "blurred_matching_frame_backdrop",
+        "frame_border": "#ffffff",
+        "cta_accent": "#e57c58"
+      },
+      "visual_primitives": [
+        "Vertical 9:16 card wrapper hosting a rounded 16:9 cinema viewport (center band)",
+        "Top dual-badge collab header: [Left Brand/Song Icon] x [Right AI Tool Icon]",
+        "Subtle watermark mandala/floral texture (light mode) OR soft Gaussian-blurred video clone (dark/warm mode)",
+        "Persistent bottom tech-stack pill ('Made with ...') + delayed retention CTA pill appearing at ~60-75% mark",
+        "Visual styles inside viewport: Mughal/Rajput miniature painting animation (AI video) OR expressive vector close-up (mehndi hand, animated blinking eyes, candle mirror)"
+      ]
+    },
+    {
+      "id": "topdown_poetic_vector",
+      "label": "Top-Down Bird's-Eye Flat Vector Poetic Vignette (Lost in Love)",
+      "reference_video": "Video-55898.mp4",
+      "duration_s": 13.8,
+      "palette": {
+        "deep_water": "#0b191d",
+        "river_teal": "#142f2e",
+        "slate_stone": "#2a3942",
+        "fairy_gold": "#ffe6a3",
+        "crimson_sari": "#a8293b"
+      },
+      "visual_primitives": [
+        "Unique 90-degree bird's-eye top-down camera perspective",
+        "Minimalist translucent top music-player pill header",
+        "Twinkling warm fairy lights along lane edges, glowing floating river diyas, animated ripple lines",
+        "Thought-bubble character cutaway + top-down reaching hands with mehndi/gold bangles + animated glowing golden thread connecting characters"
+      ]
+    },
+    {
+      "id": "stylized_3d_dialogue_whiteboard",
+      "label": "Low-Poly 3D Character + Live Whiteboard Comedy Explainer (Explain API Like I'm 5)",
+      "reference_video": "Video-59894.mp4",
+      "duration_s": 55.7,
+      "wpm": 140.1,
+      "avg_shot_s": 2.66,
+      "palette": {
+        "slate_bg": "#171a1c",
+        "whiteboard": "#d8dbcc",
+        "mascot_coral": "#e67e4d",
+        "student_yellow": "#f0c832",
+        "diagram_green": "#3a8f5c",
+        "strike_red": "#c93838"
+      },
+      "visual_primitives": [
+        "Two-character comedy teacher/student setup with snappy shot-reverse-shot cuts every 2.5s",
+        "Live progressively-drawn whiteboard diagram inside the 3D scene (red strikethrough on jargon -> stick figure analogy -> '= API' labels)",
+        "Floating dark rounded pill subtitle box at top-center (clean sans-serif, high legibility)",
+        "Deadpan comedic escalation + relatable developer punchline at the end"
+      ]
+    },
+    {
+      "id": "rapid_10_style_listicle",
+      "label": "Dark Starfield Split-Screen Style Showcase Listicle (10 Animation Styles)",
+      "reference_video": "Video-71276.mp4",
+      "duration_s": 16.3,
+      "wpm": 73.5,
+      "avg_shot_s": 1.25,
+      "palette": {
+        "void_black": "#050704",
+        "card_border": "#ffffff",
+        "serif_coral_italic": "#d97757",
+        "muted_list": "#808481"
+      },
+      "visual_primitives": [
+        "Subtle drifting star/bokeh particle field on pure black",
+        "Mixed typography header: Bold Sans + Coral Italic Serif highlight + sub-caption '(To Go Viral)'",
+        "Left numbered checklist (1–10) lighting up active item in bold white/coral as right vertical 9:16 preview card swaps every 1.2s",
+        "Outro 3x2 animated mini-grid flanking bold center CTA: 'Comment \"Animation\" for the Prompts'"
+      ]
+    }
+  ],
+  "ten_micro_animation_styles_from_71276": [
+    {"id": "pixel_art", "name": "Pixel Art", "palette": ["#1a0b2e", "#ff2a85", "#00f0ff", "#ffd23f"], "traits": "16-bit retro RPG HUD (XP bar, hearts, pixel grid), crisp nearest-neighbor sprites, arcade office/story stage"},
+    {"id": "chalkboard", "name": "ChalkBoard Style", "palette": ["#1f4f38", "#e8efe9", "#8c5a2b"], "traits": "Green school chalkboard texture, wooden frame border, dusty chalk-stroke hand-drawn line art & handwritten formulas"},
+    {"id": "glow_sketch", "name": "Glow Sketch", "palette": ["#050505", "#ffd166", "#ff9f1c"], "traits": "Pitch black void, thin luminous golden wireframe/neon blueprint outline with floor spotlight halo"},
+    {"id": "ps2_retro_3d", "name": "PS2 Style", "palette": ["#2b241d", "#7a6855", "#c8a986"], "traits": "Low-poly early-2000s 3D shading, chunky flat-lit geometry, warm muted interior lighting"},
+    {"id": "comic_art", "name": "Comic Art", "palette": ["#7ec8e3", "#ffde59", "#e63946", "#111111"], "traits": "Halftone Ben-Day dot background, thick black ink borders, multi-panel split layout, yellow narration box ('MEANWHILE...'), speech bubbles & starburst SFX ('WHOOPS!')"},
+    {"id": "flat_vector", "name": "Flat Vector", "palette": ["#141b38", "#3b5998", "#f4a261", "#ffffff"], "traits": "Modern Kurzgesagt/SaaS flat geometric vector shapes, soft gradient night/day windows, crisp clean character silhouettes"},
+    {"id": "minimal_line", "name": "Minimal Line", "palette": ["#000000", "#ffffff", "#444444"], "traits": "Ultra-sparse pure white hairline stick/architectural wireframe strokes on pure black with dotted ground grid"},
+    {"id": "cgi_motion", "name": "CGI Motion", "palette": ["#08141a", "#1e3c45", "#56cfe1", "#e0fbfc"], "traits": "Moody sci-fi volumetric lighting, teal holographic floor ring, atmospheric haze & rim-lit 3D character"},
+    {"id": "lego_style", "name": "Lego Style", "palette": ["#f0f4f8", "#e63946", "#1d3557", "#ffb703"], "traits": "Glossy plastic brick studs, blocky minifigure proportions, bright clean studio lighting"},
+    {"id": "explainer_3d", "name": "Explainer 3D", "palette": ["#f5efe6", "#d4c3b3", "#2b4c7e", "#333333"], "traits": "Soft clay/matte Pixar-lite 3D character, warm beige minimalist room, smooth ambient occlusion"}
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "name": "clipforge-motion",
+  "private": true,
+  "version": "1.0.0",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test.js"
+  },
+  "dependencies": {
+    "gsap": "3.12.5",
+    "hyperframes": "latest",
+    "playwright-core": "^1.50.0"
+  }
+}

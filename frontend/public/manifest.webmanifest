@@ -1,0 +1,50 @@
+{
+  "id": "/",
+  "name": "ClipForge Studio",
+  "short_name": "ClipForge",
+  "description": "ClipForge Studio — AI-powered vertical video studio, gameplay & viral clipping, script writer, and motion reels.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
+  "orientation": "any",
+  "lang": "en-US",
+  "dir": "ltr",
+  "prefer_related_applications": false,
+  "categories": ["productivity", "entertainment", "video", "utilities"],
+  "background_color": "#09090b",
+  "theme_color": "#09090b",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" },
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ],
+  "shortcuts": [
+    {
+      "name": "Gameplay & Viral Clipper",
+      "short_name": "Clipper",
+      "description": "Create vertical 9:16 clips from YouTube, Twitch, Kick or MP4",
+      "url": "/#clipper",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Motion Studio & Script Writer",
+      "short_name": "Motion",
+      "description": "Write AI scripts and render code-animated motion reels",
+      "url": "/#motion",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Settings & Diagnostics",
+      "short_name": "Settings",
+      "description": "Manage API keys, quota monitor, and system checks",
+      "url": "/#settings",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }]
+    }
+  ],
+  "share_target": {
+    "action": "/?share=1",
+    "method": "GET",
+    "params": { "title": "title", "url": "url", "text": "text" }
+  }
+}

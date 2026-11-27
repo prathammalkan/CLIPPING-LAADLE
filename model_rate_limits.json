@@ -1,0 +1,206 @@
+{
+  "captured_at": "2026-11-18",
+  "policy": {
+    "zero_bill_mode": true,
+    "soft_swap_ratio": 0.85,
+    "hard_stop_ratio": 0.95,
+    "notes": "Auto-swap to next model in pool at 85% of RPM/TPM/RPD/ASH; hard-block model at 95% so free-tier caps are NEVER crossed and billing stays $0.00 forever."
+  },
+  "recommended_swap_pools": {
+    "flagship_viral_and_vision": [
+      "gemini-3.8-flash",
+      "gemini-3.6-flash",
+      "gemini-3.7-flash",
+      "gemini-4-hydrogen",
+      "gemini-3.5-flash",
+      "gemini-2.5-flash-lite"
+    ],
+    "high_rpd_bulk_fast": [
+      "gemini-3.5-flash-lite",
+      "gemini-3.1-flash-lite"
+    ],
+    "ultra_high_rpd_light_text": [
+      "gemini-3.5-flash-lite",
+      "gemini-3.1-flash-lite",
+      "gemini-2.5-flash-lite"
+    ],
+    "groq_llm_overflow": [
+      "qwen/qwen3.8-27b",
+      "openai/gpt-oss-120b",
+      "openai/gpt-oss-20b"
+    ],
+    "stt_zero_bill_cascade": [
+      "youtube_json3_native",
+      "groq:whisper-large-v3-turbo",
+      "groq:whisper-large-v3",
+      "local:faster-whisper-cuda-or-cpu"
+    ],
+    "tts_zero_bill_cascade": [
+      "edge-tts",
+      "local:kokoro-onnx",
+      "gemini-3.8-flash-tts",
+      "gemini-3.8-flash-lite-tts",
+      "gemini-3.1-flash-tts",
+      "gemini-2.5-flash-tts"
+    ]
+  },
+  "groq_models": [
+    {
+      "api_id": "whisper-large-v3-turbo",
+      "category": "STT",
+      "rpm_limit": 20,
+      "rpd_limit": 2000,
+      "audio_sec_per_hour_limit": 7200,
+      "audio_sec_per_day_limit": 28800,
+      "billing_note": "Free tier ($0 billed until you upgrade; dashboard shows projected equivalent cost only)",
+      "usable": true
+    },
+    {
+      "api_id": "whisper-large-v3",
+      "category": "STT",
+      "rpm_limit": 20,
+      "rpd_limit": 2000,
+      "audio_sec_per_hour_limit": 7200,
+      "audio_sec_per_day_limit": 28800,
+      "billing_note": "Second free Groq STT pool (doubles free hourly/daily audio budget to 14,400s/hr & 57,600s/day)",
+      "usable": true
+    },
+    {
+      "api_id": "qwen/qwen3.8-27b",
+      "category": "LLM",
+      "rpm_limit": 30,
+      "tpm_limit": 6000,
+      "rpd_limit": 1000,
+      "usable": true
+    },
+    {
+      "api_id": "openai/gpt-oss-120b",
+      "category": "LLM",
+      "rpm_limit": 30,
+      "tpm_limit": 8000,
+      "rpd_limit": 1000,
+      "usable": true
+    },
+    {
+      "api_id": "openai/gpt-oss-20b",
+      "category": "LLM",
+      "rpm_limit": 30,
+      "tpm_limit": 8000,
+      "rpd_limit": 1000,
+      "usable": true
+    }
+  ],
+  "free_alternative_providers": [
+    {
+      "provider": "Local faster-whisper (GTX 1650 CUDA int8_float16 / CPU int8)",
+      "role": "STT",
+      "cost": "$0 unlimited forever",
+      "limits": "Hardware only (already installed in backend/.venv)",
+      "requires_card": false
+    },
+    {
+      "provider": "YouTube Native json3 Captions (yt-dlp)",
+      "role": "STT fast-path",
+      "cost": "$0 unlimited",
+      "limits": "Instant word timestamps when native -orig subs exist (0 STT quota used)",
+      "requires_card": false
+    },
+    {
+      "provider": "Local Ollama (qwen2.5:3b / gemma3:4b)",
+      "role": "LLM offline fallback",
+      "cost": "$0 unlimited forever",
+      "limits": "Runs locally on GTX 1650 4GB VRAM via OpenAI-compat http://127.0.0.1:11434/v1",
+      "requires_card": false
+    },
+    {
+      "provider": "Cerebras Cloud Free Tier",
+      "role": "LLM (OpenAI-compatible)",
+      "cost": "$0 free tier",
+      "limits": "1,000,000 tokens/day, 30 RPM (ultra-fast Qwen/Llama)",
+      "requires_card": false
+    },
+    {
+      "provider": "OpenRouter :free Models",
+      "role": "LLM (OpenAI-compatible)",
+      "cost": "$0 free tier",
+      "limits": "50 RPD free (no top-up), 20 RPM across Qwen/Llama/DeepSeek/Gemma :free models",
+      "requires_card": false
+    },
+    {
+      "provider": "Mistral AI Free Experiment Tier",
+      "role": "LLM + Pixtral Vision (OpenAI-compatible)",
+      "cost": "$0 free tier",
+      "limits": "Up to 1B tokens/month, 1 RPS (mistral-small-latest, pixtral-12b)",
+      "requires_card": false
+    },
+    {
+      "provider": "GitHub Models",
+      "role": "LLM (OpenAI-compatible)",
+      "cost": "$0 with GitHub account",
+      "limits": "50-150 RPD free (GPT-4o-mini / Llama / Mistral)",
+      "requires_card": false
+    },
+    {
+      "provider": "Sarvam AI Free Credits (saarika:v2)",
+      "role": "Indian Hindi/Hinglish STT",
+      "cost": "$0 free starter credits",
+      "limits": "Best-in-class native Indian Hinglish/Hindi speech recognition",
+      "requires_card": false
+    },
+    {
+      "provider": "Deepgram Nova-2/3 ($200 free credit) / AssemblyAI ($50 free credit)",
+      "role": "Cloud STT backup",
+      "cost": "$0 starter credit",
+      "limits": "~130 to 750+ free hours of audio transcription",
+      "requires_card": false
+    }
+  ],
+  "gemini_models": [
+    { "name": "Gemini 3.5 Flash Lite", "api_id": "gemini-3.5-flash-lite", "category": "Text-out models", "rpm_limit": 15, "tpm_limit": 250000, "rpd_limit": 500, "peak_28d": { "rpm": 8, "tpm": 16720, "rpd": 43 }, "usable": true },
+    { "name": "Gemini 3.8 Flash", "api_id": "gemini-3.8-flash", "category": "Text-out models", "rpm_limit": 5, "tpm_limit": 250000, "rpd_limit": 20, "peak_28d": { "rpm": 2, "tpm": 15630, "rpd": 10 }, "usable": true },
+    { "name": "Gemini 3.6 Flash", "api_id": "gemini-3.6-flash", "category": "Text-out models", "rpm_limit": 5, "tpm_limit": 250000, "rpd_limit": 20, "usable": true },
+    { "name": "Gemini 3.7 Flash", "api_id": "gemini-3.7-flash", "category": "Text-out models", "rpm_limit": 5, "tpm_limit": 250000, "rpd_limit": 20, "usable": true, "note": "Verified present on API models.list()" },
+    { "name": "Gemini 3.5 Flash", "api_id": "gemini-3.5-flash", "category": "Text-out models", "rpm_limit": 5, "tpm_limit": 250000, "rpd_limit": 20, "usable": true, "note": "Verified present on API models.list()" },
+    { "name": "Gemini 3 Flash", "api_id": "gemini-3-flash", "category": "Text-out models", "rpm_limit": 5, "tpm_limit": 250000, "rpd_limit": 20, "usable": false, "note": "Not listed on current API models.list(); check dynamically" },
+    { "name": "Gemini 3.1 Flash Lite", "api_id": "gemini-3.1-flash-lite", "category": "Text-out models", "rpm_limit": 15, "tpm_limit": 250000, "rpd_limit": 500, "usable": true },
+    { "name": "Gemini 4 Hydrogen", "api_id": "gemini-4-hydrogen", "category": "Text-out models", "rpm_limit": 5, "tpm_limit": 250000, "rpd_limit": 20, "usable": true },
+    { "name": "Gemini 2.5 Flash Lite", "api_id": "gemini-2.5-flash-lite", "category": "Text-out models", "rpm_limit": 10, "tpm_limit": 250000, "rpd_limit": 20, "usable": true },
+    { "name": "Gemma 4 31B", "api_id": "gemma-4-31b-it", "category": "Other models", "rpm_limit": 30, "tpm_limit": 16000, "rpd_limit": 14400, "usable": true },
+    { "name": "Gemma 4 26B", "api_id": "gemma-4-26b-a4b-it", "category": "Other models", "rpm_limit": 30, "tpm_limit": 16000, "rpd_limit": 14400, "usable": true },
+    { "name": "Gemini 2.5 Flash", "api_id": "gemini-2.5-flash", "category": "Text-out models", "rpm_limit": 5, "tpm_limit": 250000, "rpd_limit": 20, "usable": false, "note": "404 NOT_FOUND on new API key" },
+    { "name": "Gemini 2.5 Flash TTS", "api_id": "gemini-2.5-flash-tts", "category": "Multi-modal generative models", "rpm_limit": 3, "tpm_limit": 10000, "rpd_limit": 10, "usable": true },
+    { "name": "Gemini 3.1 Flash TTS", "api_id": "gemini-3.1-flash-tts", "category": "Multi-modal generative models", "rpm_limit": 3, "tpm_limit": 10000, "rpd_limit": 10, "usable": true },
+    { "name": "Gemini 3.8 Flash Lite TTS", "api_id": "gemini-3.8-flash-lite-tts", "category": "Multi-modal generative models", "rpm_limit": 3, "tpm_limit": 10000, "rpd_limit": 10, "usable": true },
+    { "name": "Gemini 3.8 Flash TTS", "api_id": "gemini-3.8-flash-tts", "category": "Multi-modal generative models", "rpm_limit": 3, "tpm_limit": 10000, "rpd_limit": 10, "usable": true },
+    { "name": "Gemini 3.5 Transcribe", "api_id": "gemini-3.5-transcribe", "category": "Live API", "rpm_limit": 3, "tpm_limit": 10000, "rpd_limit": 25, "usable": true },
+    { "name": "Gemini Decision 1", "api_id": "gemini-decision-1", "category": "Decisions API", "rpm_limit": 200, "tpm_limit": 50000, "rpd_limit": 10000, "usable": true },
+    { "name": "Gemini Embedding 1", "api_id": "gemini-embedding-1", "category": "Other models", "rpm_limit": 100, "tpm_limit": 30000, "rpd_limit": 1000, "usable": true },
+    { "name": "Gemini Embedding 2", "api_id": "gemini-embedding-2", "category": "Other models", "rpm_limit": 100, "tpm_limit": 30000, "rpd_limit": 1000, "usable": true },
+    { "name": "Antigravity", "api_id": "antigravity-preview-latest", "category": "Agents", "rpm_limit": 60, "tpm_limit": 100000, "rpd_limit": 100, "usable": false },
+    { "name": "Deep Research Pro Preview", "api_id": "deep-research-pro-preview-12-2025", "category": "Agents", "rpm_limit": 0, "tpm_limit": 0, "rpd_limit": 0, "usable": false },
+    { "name": "Gemini 2 Flash", "api_id": "gemini-2.0-flash", "category": "Text-out models", "rpm_limit": 0, "tpm_limit": 0, "rpd_limit": 0, "usable": false },
+    { "name": "Gemini 2 Flash Lite", "api_id": "gemini-2.0-flash-lite", "category": "Text-out models", "rpm_limit": 0, "tpm_limit": 0, "rpd_limit": 0, "usable": false },
+    { "name": "Computer Use Preview", "api_id": "computer-use-preview", "category": "Other models", "rpm_limit": 0, "tpm_limit": 0, "rpd_limit": 0, "usable": false },
+    { "name": "Nano Banana (Gemini 2.5 Flash Preview Image)", "api_id": "gemini-2.5-flash-image", "category": "Multi-modal generative models", "rpm_limit": 0, "tpm_limit": 0, "rpd_limit": 0, "usable": false },
+    { "name": "Gemini 2.5 Pro", "api_id": "gemini-2.5-pro", "category": "Text-out models", "rpm_limit": 0, "tpm_limit": 0, "rpd_limit": 0, "usable": false },
+    { "name": "Gemini 2.5 Pro TTS", "api_id": "gemini-2.5-pro-tts", "category": "Multi-modal generative models", "rpm_limit": 0, "tpm_limit": 0, "rpd_limit": 0, "usable": false },
+    { "name": "Nano Banana Pro (Gemini 3 Pro Image)", "api_id": "gemini-3-pro-image", "category": "Multi-modal generative models", "rpm_limit": 0, "tpm_limit": 0, "rpd_limit": 0, "usable": false },
+    { "name": "Gemini 3.1 Pro", "api_id": "gemini-3.1-pro", "category": "Text-out models", "rpm_limit": 0, "tpm_limit": 0, "rpd_limit": 0, "usable": false },
+    { "name": "Nano Banana 2 (Gemini 3.1 Flash Image)", "api_id": "gemini-3.1-flash-image", "category": "Multi-modal generative models", "rpm_limit": 0, "tpm_limit": 0, "rpd_limit": 0, "usable": false },
+    { "name": "Nano Banana 2 Lite (Gemini 3.1 Flash Lite Image)", "api_id": "gemini-3.1-flash-lite-image", "category": "Multi-modal generative models", "rpm_limit": 0, "tpm_limit": 0, "rpd_limit": 0, "usable": false },
+    { "name": "Gemini 4 Argon", "api_id": "gemini-4-argon", "category": "Text-out models", "rpm_limit": 0, "tpm_limit": 0, "rpd_limit": 0, "usable": false },
+    { "name": "Gemini 4 Carbon", "api_id": "gemini-4-carbon", "category": "Text-out models", "rpm_limit": 0, "tpm_limit": 0, "rpd_limit": 0, "usable": false },
+    { "name": "Gemini Nano Banana 2.1", "api_id": "gemini-nano-banana-2.1", "category": "Multi-modal generative models", "rpm_limit": 0, "tpm_limit": 0, "rpd_limit": 0, "usable": false },
+    { "name": "Gemini Omni 1.1 Flash", "api_id": "gemini-omni-flash-preview", "category": "Multi-modal generative models", "rpm_limit": 0, "tpm_limit": 0, "rpd_limit": 0, "usable": false },
+    { "name": "Gemini Omni 1.2 Flash", "api_id": "gemini-omni-1.2-flash", "category": "Multi-modal generative models", "rpm_limit": 0, "tpm_limit": 0, "rpd_limit": 0, "usable": false },
+    { "name": "Gemini Robotics ER 2 Preview", "api_id": "gemini-robotics-er-2-preview", "category": "Other models", "rpm_limit": 5, "tpm_limit": 250000, "rpd_limit": 20, "usable": false },
+    { "name": "Lyria 3 Clip", "api_id": "lyria-3-clip", "category": "Multi-modal generative models", "rpm_limit": 0, "tpm_limit": 0, "rpd_limit": 0, "usable": false },
+    { "name": "Lyria 3 Pro", "api_id": "lyria-3-pro", "category": "Multi-modal generative models", "rpm_limit": 0, "tpm_limit": 0, "rpd_limit": 0, "usable": false },
+    { "name": "Gemini 2.5 Flash Native Audio Dialog", "api_id": "gemini-2.5-flash-native-audio-dialog", "category": "Live API", "rpm_limit": "Unlimited", "tpm_limit": 1000000, "rpd_limit": "Unlimited", "usable": true },
+    { "name": "Gemini 3 Flash Live", "api_id": "gemini-3-flash-live", "category": "Live API", "rpm_limit": "Unlimited", "tpm_limit": 65000, "rpd_limit": "Unlimited", "usable": true },
+    { "name": "Gemini 3.5 Live Translate", "api_id": "gemini-3.5-live-translate", "category": "Live API", "rpm_limit": "Unlimited", "tpm_limit": 20000, "rpd_limit": "Unlimited", "usable": true },
+    { "name": "Gemini 3.5 Transcribe Live", "api_id": "gemini-3.5-transcribe-live", "category": "Live API", "rpm_limit": "Unlimited", "tpm_limit": 20000, "rpd_limit": "Unlimited", "usable": true },
+    { "name": "Gemini 3.8 Live", "api_id": "gemini-3.8-live", "category": "Live API", "rpm_limit": "Unlimited", "tpm_limit": 65000, "rpd_limit": "Unlimited", "usable": true },
+    { "name": "Gemini 3.8 Live Extended Thinking", "api_id": "gemini-3.8-live-extended-thinking", "category": "Live API", "rpm_limit": "Unlimited", "tpm_limit": 65000, "rpd_limit": "Unlimited", "usable": true }
+  ]
+}

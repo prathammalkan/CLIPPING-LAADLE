@@ -1,0 +1,187 @@
+[
+  {
+    "id": "auto-captions-skill",
+    "license": "MIT",
+    "category": "captions"
+  },
+  {
+    "id": "animated-chart",
+    "license": "MIT",
+    "category": "motion-graphics"
+  },
+  {
+    "id": "apple-launch-film",
+    "license": "MIT",
+    "category": "motion-graphics"
+  },
+  {
+    "id": "brand-intake",
+    "license": "MIT",
+    "category": "motion-graphics"
+  },
+  {
+    "id": "launch-video",
+    "license": "MIT",
+    "category": "motion-graphics"
+  },
+  {
+    "id": "loop-cover",
+    "license": "MIT",
+    "category": "motion-graphics"
+  },
+  {
+    "id": "milestone-reveal",
+    "license": "MIT",
+    "category": "motion-graphics"
+  },
+  {
+    "id": "model-showdown",
+    "license": "MIT",
+    "category": "motion-graphics"
+  },
+  {
+    "id": "motion-brief-writer",
+    "license": "MIT",
+    "category": "motion-graphics"
+  },
+  {
+    "id": "motion-effects",
+    "license": "MIT",
+    "category": "motion-graphics"
+  },
+  {
+    "id": "motion-prompt-writer",
+    "license": "MIT",
+    "category": "motion-graphics"
+  },
+  {
+    "id": "newsletter-promo",
+    "license": "MIT",
+    "category": "motion-graphics"
+  },
+  {
+    "id": "reel-export",
+    "license": "MIT",
+    "category": "motion-graphics"
+  },
+  {
+    "id": "reference-to-motion",
+    "license": "MIT",
+    "category": "motion-graphics"
+  },
+  {
+    "id": "title-sequence-3d",
+    "license": "MIT",
+    "category": "motion-graphics"
+  },
+  {
+    "id": "vox-explainer",
+    "license": "MIT",
+    "category": "motion-graphics"
+  },
+  {
+    "id": "cut-mistakes",
+    "license": "MIT",
+    "category": "editing-hyperframes"
+  },
+  {
+    "id": "cut-silences",
+    "license": "MIT",
+    "category": "editing-hyperframes"
+  },
+  {
+    "id": "edit-video",
+    "license": "MIT",
+    "category": "editing-hyperframes"
+  },
+  {
+    "id": "gsap",
+    "license": "MIT",
+    "category": "editing-hyperframes"
+  },
+  {
+    "id": "hyperframes",
+    "license": "MIT",
+    "category": "editing-hyperframes"
+  },
+  {
+    "id": "hyperframes-cli",
+    "license": "MIT",
+    "category": "editing-hyperframes"
+  },
+  {
+    "id": "hyperframes-registry",
+    "license": "MIT",
+    "category": "editing-hyperframes"
+  },
+  {
+    "id": "hyperframes-video-beats",
+    "license": "MIT",
+    "category": "editing-hyperframes"
+  },
+  {
+    "id": "make-a-video",
+    "license": "MIT",
+    "category": "editing-hyperframes"
+  },
+  {
+    "id": "motion-showreel",
+    "license": "MIT",
+    "category": "editing-hyperframes"
+  },
+  {
+    "id": "short-form-edit",
+    "license": "MIT",
+    "category": "editing-hyperframes"
+  },
+  {
+    "id": "short-form-video",
+    "license": "MIT",
+    "category": "editing-hyperframes"
+  },
+  {
+    "id": "style-library",
+    "license": "MIT",
+    "category": "editing-hyperframes"
+  },
+  {
+    "id": "video-storytelling",
+    "license": "MIT",
+    "category": "editing-hyperframes"
+  },
+  {
+    "id": "website-to-hyperframes",
+    "license": "MIT",
+    "category": "editing-hyperframes"
+  },
+  {
+    "id": "vox-director",
+    "license": "MIT",
+    "category": "collage-explainer"
+  },
+  {
+    "id": "openfilm",
+    "license": "MIT",
+    "category": "protocol-editor"
+  },
+  {
+    "id": "openmotion",
+    "license": "Apache-2.0",
+    "category": "remake-studio"
+  },
+  {
+    "id": "video-talkcraft",
+    "license": "PolyForm-Noncommercial",
+    "category": "talking-head-personal"
+  },
+  {
+    "id": "anything2explainer",
+    "license": "PolyForm-Noncommercial",
+    "category": "longform-personal"
+  },
+  {
+    "id": "fframes-video",
+    "license": "MIT-Rust-Optional",
+    "category": "turbo-shader"
+  }
+]
