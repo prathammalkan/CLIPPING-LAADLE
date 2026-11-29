@@ -13,7 +13,13 @@ from urllib.parse import urlparse
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
 FONTS_DIR = ROOT_DIR / "assets" / "fonts"
-DATA = Path(os.getenv("DATA_DIR", str(ROOT_DIR / "data"))).resolve()
+FFMPEG = shutil.which("ffmpeg") or "ffmpeg"
+_raw_data_dir = (os.getenv("DATA_DIR") or "").strip()
+if _raw_data_dir:
+    _dp = Path(_raw_data_dir)
+    DATA = (_dp if _dp.is_absolute() else ROOT_DIR / _dp).resolve()
+else:
+    DATA = (ROOT_DIR / "data").resolve()
 
 QUALITY = {
     # name: (W, H, x264_preset, crf, nvenc_preset, nvenc_cq)
@@ -42,13 +48,19 @@ def safe_id(val: str, name: str = "id") -> str:
 def safe_data_path(rel_path: str) -> Path:
     """Resolve a user-supplied relative media path and guarantee it lives strictly under DATA."""
     clean = str(rel_path or "").split("?")[0].lstrip("/")
-    if clean.startswith("media/"):
-        clean = clean[len("media/"):]
+    if clean.startswith("api/neon/media/"):
+        clean = "neon_jobs/" + clean[len("api/neon/media/"):].lstrip("/")
+    elif clean.startswith("media/"):
+        clean = clean[len("media/"):].lstrip("/")
+    if not clean:
+        raise ValueError("Empty data path")
     p = (DATA / clean).resolve()
     try:
         p.relative_to(DATA)
     except ValueError as e:
         raise ValueError("Path escapes data directory") from e
+    if p == DATA:
+        raise ValueError("Path points to root data directory")
     return p
 
 

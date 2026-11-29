@@ -70,7 +70,12 @@ export default function Home({ jobs = [], onNavigate, onOpenClipJob }) {
 
   const launchRoute = () => {
     if (!route?.action) return
-    onNavigate(route.action.tab || 'clipper', route.action.subtab || null)
+    onNavigate(
+      route.action.tab || 'clipper',
+      route.action.subtab || null,
+      null,
+      { style: route.action.style || '', prompt: goal.trim() }
+    )
   }
 
   return <>
@@ -178,7 +183,14 @@ export default function Home({ jobs = [], onNavigate, onOpenClipJob }) {
         </div>
         <div className="jobs" style={{ marginTop: 10 }}>
           {jobs.slice(0, 4).map(j => (
-            <div key={j.id} className="card job" onClick={() => onOpenClipJob(j.id)}>
+            <div
+              key={j.id}
+              className="card job"
+              role="button"
+              tabIndex={0}
+              onClick={() => onOpenClipJob(j.id)}
+              onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpenClipJob(j.id) } }}
+            >
               <div className="th" style={{ display: 'grid', placeItems: 'center', fontSize: 22 }}>✂️</div>
               <div style={{ minWidth: 0, flex: 1 }}>
                 <div className="trunc"><b>{j.title || j.url || 'Clipped Video'}</b></div>
@@ -190,7 +202,14 @@ export default function Home({ jobs = [], onNavigate, onOpenClipJob }) {
             </div>
           ))}
           {recentMotion.map(m => (
-            <div key={m.id} className="card job" onClick={() => onNavigate('motion', 'reels', m.id)}>
+            <div
+              key={m.id}
+              className="card job"
+              role="button"
+              tabIndex={0}
+              onClick={() => onNavigate('motion', 'reels', m.id)}
+              onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onNavigate('motion', 'reels', m.id) } }}
+            >
               <div className="th" style={{ display: 'grid', placeItems: 'center', fontSize: 22 }}>✨</div>
               <div style={{ minWidth: 0, flex: 1 }}>
                 <div className="trunc"><b>{m.brief}</b></div>

@@ -61,11 +61,11 @@ KOKORO_VOICES = {
 def load(pid: str) -> dict:
     try:
         p = PROJ(pid) / "project.json"
+        return read_project(p, "motion") if (p.exists() or p.with_name("clipforge.project.json").exists()) else (_ for _ in ()).throw(HTTPException(404, "Unknown motion project"))
+    except HTTPException:
+        raise
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
-    if not p.exists():
-        raise HTTPException(404, "Unknown motion project")
-    return read_project(p, "motion")
 
 
 def save(pr: dict) -> None:
@@ -177,13 +177,19 @@ def delete_motion(pid: str):
 
 class ScriptBody(BaseModel):
     title: str = ""
+    hook: str = ""
     scenes: list
 
 
 @router.put("/projects/{pid}/script")
 def put_script(pid: str, b: ScriptBody):
     pr = load(pid)
-    pr["script"] = {"title": b.title, "scenes": normalize(b.scenes, pr["duration"])}
+    old_hook = (pr.get("script") or {}).get("hook", "")
+    pr["script"] = {
+        "title": b.title,
+        "hook": b.hook or old_hook,
+        "scenes": normalize(b.scenes, pr["duration"]),
+    }
     pr["status"] = "script"
     save(pr)
     return pr
@@ -405,12 +411,32 @@ def find_kokoro_files() -> tuple[Path, Path] | None:
     return None
 
 
+def _ensure_short_espeak_path() -> None:
+    """Work around espeak-ng 159-byte path limit on Windows before loading Kokoro."""
+    try:
+        import espeakng_loader
+        espeak_dir = os.path.realpath(espeakng_loader.get_data_path())
+        if len(espeak_dir.encode("utf-8")) >= 160:
+            short = Path.home() / ".cache" / "clipforge" / "espeak-ng-data"
+            short_real = os.path.realpath(short)
+            if len(short_real.encode("utf-8")) < 160:
+                stamp = short / ".source"
+                if not (short.is_dir() and stamp.exists() and stamp.read_text(encoding="utf-8", errors="ignore") == espeak_dir):
+                    shutil.rmtree(short, ignore_errors=True)
+                    shutil.copytree(espeak_dir, short)
+                    stamp.write_text(espeak_dir, encoding="utf-8")
+                espeakng_loader.get_data_path = lambda: str(short)
+    except Exception:
+        pass
+
+
 def _get_kokoro():
     """Cached singleton Kokoro ONNX runtime (stops reloading 353 MB 10-20x per video!)."""
     global _KOKORO_SINGLETON
     with _KOKORO_LOCK:
         if _KOKORO_SINGLETON is not None:
             return _KOKORO_SINGLETON
+        _ensure_short_espeak_path()
         from kokoro_onnx import Kokoro
         found = find_kokoro_files()
         if not found:
@@ -479,80 +505,118 @@ async def _edge_tts_with_words(text: str, voice: str, out_mp3: Path, rate: str =
     return words
 
 
+def _voicestudio_scene(text: str, voice_id: str, out_wav: Path) -> bool:
+    """Synthesize speech via external VoiceStudio /v1/audio/speech endpoint if running."""
+    vs_url = (os.getenv("VOICESTUDIO_URL") or "").strip().rstrip("/")
+    if not vs_url:
+        return False
+    vs_key = (os.getenv("VOICESTUDIO_API_KEY") or "").strip()
+    hdrs = {"Content-Type": "application/json"}
+    if vs_key:
+        hdrs["Authorization"] = f"Bearer {vs_key}"
+    try:
+        r = httpx.post(
+            f"{vs_url}/v1/audio/speech",
+            headers=hdrs,
+            json={"model": "tts-1", "voice": voice_id or "alloy", "input": text, "response_format": "wav"},
+            timeout=30,
+        )
+        if r.status_code == 200 and len(r.content) > 256:
+            out_wav.write_bytes(r.content)
+            return True
+    except Exception:
+        pass
+    return False
+
+
 def make_audio_into(pr: dict, scenes: list[dict], out_dir: Path, include_sfx: bool = True, tight_pacing: bool = True) -> tuple[Path | None, list[dict]]:
-    """Build voice-over (Hindi-safe Edge-TTS with WordBoundary timings or cached Kokoro ONNX) + procedural SFX at -14 LUFS.
+    """Build voice-over (VoiceStudio -> Kokoro ONNX -> Hindi-safe Edge-TTS with WordBoundary timings) + procedural SFX at -14 LUFS.
     When tight_pacing=True, tightens each spoken scene's duration to actual speech + 0.24s breath (ZERO dead silence!)."""
     out_dir.mkdir(parents=True, exist_ok=True)
     voice_out = None
-    gender = pr.get("gender", "male")
+    gender = str(pr.get("gender") or "male")
     lang = pr.get("lang", "english")
 
     if pr.get("voice"):
         parts = []
-        # Auto-guard: Kokoro ONNX is English-only & optional -> gracefully fall back to Edge-TTS if missing or Hindi/Hinglish!
         has_deva = any(roman.has_devanagari(str(s.get("say") or s.get("headline") or "")) for s in scenes)
-        use_kokoro = (gender in KOKORO_VOICES) and (lang == "english") and not has_deva and (find_kokoro_files() is not None)
+        vs_voice = gender.split(":", 1)[1] if gender.startswith("voicestudio:") else None
+        use_voicestudio = bool(vs_voice and (os.getenv("VOICESTUDIO_URL") or "").strip())
+        use_kokoro = (not use_voicestudio) and (gender in KOKORO_VOICES) and (lang == "english") and not has_deva and (find_kokoro_files() is not None)
 
-        if use_kokoro:
-            kv = KOKORO_VOICES[gender]
-            for i, s in enumerate(scenes):
-                raw_f = out_dir / f"v{i}_raw.wav"
-                clean_f = out_dir / f"v{i}.wav"
-                text = (s.get("say") or s.get("headline") or "").strip()
-                if not text:
-                    _make_silence_wav(clean_f, float(s.get("dur") or 2.0))
-                    s["_speech_dur"] = 0.0
-                    s["_words"] = []
-                else:
-                    _make_kokoro_scene(text, kv, raw_f, speed=1.04)
-                    a = _trim_trailing_silence(raw_f, clean_f)
-                    # Only speed up if scene is way longer than planned ceiling; never pad 2-3s of dead air!
-                    if a > max(float(s.get("dur") or 4.0) + 1.8, 7.5):
-                        sp = min(1.26, max(1.06, a / max(2.0, float(s.get("dur") or 4.0))))
-                        _make_kokoro_scene(text, kv, raw_f, speed=sp)
-                        a = _trim_trailing_silence(raw_f, clean_f)
-                    s["_speech_dur"] = round(a, 3)
-                    s["_words"] = []
-                    if tight_pacing:
-                        s["dur"] = round(max(1.25, a + 0.24), 2)
-                    else:
-                        s["dur"] = round(max(float(s.get("dur") or 2.0), a + 0.24), 2)
-                parts.append(clean_f)
-        else:
-            edge_gender = "female" if "female" in gender or "warm" in gender else "male"
-            voice = EDGE_VOICES.get((lang, edge_gender), "hi-IN-MadhurNeural" if has_deva else "en-IN-PrabhatNeural")
+        edge_gender = "female" if "female" in gender or "warm" in gender else "male"
+        edge_voice = EDGE_VOICES.get((lang, edge_gender), "hi-IN-MadhurNeural" if has_deva else "en-IN-PrabhatNeural")
 
-            async def _gen_one(i: int, s: dict) -> Path:
-                raw_mp3 = out_dir / f"v{i}_raw.mp3"
-                clean_f = out_dir / f"v{i}.wav"
-                text = (s.get("say") or s.get("headline") or "").strip()
-                if not text:
-                    _make_silence_wav(clean_f, float(s.get("dur") or 2.0))
-                    s["_speech_dur"] = 0.0
-                    s["_words"] = []
-                    return clean_f
-                wb = await _edge_tts_with_words(text, voice, raw_mp3, rate="+4%")
+        async def _edge_scene(i: int, s: dict, clean_f: Path) -> Path:
+            raw_mp3 = out_dir / f"v{i}_raw.mp3"
+            text = (s.get("say") or s.get("headline") or "").strip()
+            if not text or not any(ch.isalnum() for ch in text):
+                _make_silence_wav(clean_f, float(s.get("dur") or 2.0))
+                s["_speech_dur"] = 0.0
+                s["_words"] = []
+                return clean_f
+            try:
+                wb = await _edge_tts_with_words(text, edge_voice, raw_mp3, rate="+4%")
+                if not raw_mp3.exists() or raw_mp3.stat().st_size < 100:
+                    raise RuntimeError("Empty Edge-TTS output")
                 a = _trim_trailing_silence(raw_mp3, clean_f)
                 if a > max(float(s.get("dur") or 4.0) + 2.0, 8.5):
                     pct = min(28, int((a / max(float(s.get("dur") or 4.0), 1.5) - 1) * 100) + 4)
-                    wb = await _edge_tts_with_words(text, voice, raw_mp3, rate=f"+{pct}%")
+                    wb = await _edge_tts_with_words(text, edge_voice, raw_mp3, rate=f"+{pct}%")
                     a = _trim_trailing_silence(raw_mp3, clean_f)
                 for w in wb:
                     w["s"] = min(w["s"], max(0.0, a - 0.06))
                     w["e"] = min(max(w["e"], w["s"] + 0.05), a)
                 s["_speech_dur"] = round(a, 3)
                 s["_words"] = wb
-                if tight_pacing:
-                    s["dur"] = round(max(1.25, a + 0.24), 2)
-                else:
-                    s["dur"] = round(max(float(s.get("dur") or 2.0), a + 0.24), 2)
+                s["dur"] = round(max(1.25 if tight_pacing else float(s.get("dur") or 2.0), a + 0.24), 2)
+                return clean_f
+            except Exception:
+                _make_silence_wav(clean_f, float(s.get("dur") or 2.0))
+                s["_speech_dur"] = 0.0
+                s["_words"] = []
                 return clean_f
 
+        if use_voicestudio:
+            for i, s in enumerate(scenes):
+                raw_f = out_dir / f"v{i}_raw.wav"
+                clean_f = out_dir / f"v{i}.wav"
+                text = (s.get("say") or s.get("headline") or "").strip()
+                if text and any(ch.isalnum() for ch in text) and _voicestudio_scene(text, vs_voice or "alloy", raw_f):
+                    a = _trim_trailing_silence(raw_f, clean_f)
+                    s["_speech_dur"] = round(a, 3)
+                    s["_words"] = []
+                    s["dur"] = round(max(1.25 if tight_pacing else float(s.get("dur") or 2.0), a + 0.24), 2)
+                else:
+                    asyncio.run(_edge_scene(i, s, clean_f))
+                parts.append(clean_f)
+        elif use_kokoro:
+            kv = KOKORO_VOICES[gender]
+            for i, s in enumerate(scenes):
+                raw_f = out_dir / f"v{i}_raw.wav"
+                clean_f = out_dir / f"v{i}.wav"
+                text = (s.get("say") or s.get("headline") or "").strip()
+                if not text or not any(ch.isalnum() for ch in text):
+                    _make_silence_wav(clean_f, float(s.get("dur") or 2.0))
+                    s["_speech_dur"] = 0.0
+                    s["_words"] = []
+                else:
+                    _make_kokoro_scene(text, kv, raw_f, speed=1.04)
+                    a = _trim_trailing_silence(raw_f, clean_f)
+                    if a > max(float(s.get("dur") or 4.0) + 1.8, 7.5):
+                        sp = min(1.26, max(1.06, a / max(2.0, float(s.get("dur") or 4.0))))
+                        _make_kokoro_scene(text, kv, raw_f, speed=sp)
+                        a = _trim_trailing_silence(raw_f, clean_f)
+                    s["_speech_dur"] = round(a, 3)
+                    s["_words"] = []
+                    s["dur"] = round(max(1.25 if tight_pacing else float(s.get("dur") or 2.0), a + 0.24), 2)
+                parts.append(clean_f)
+        else:
             async def _gen_all():
                 sem = asyncio.Semaphore(4)
                 async def _bounded(i: int, s: dict) -> Path:
                     async with sem:
-                        return await _gen_one(i, s)
+                        return await _edge_scene(i, s, out_dir / f"v{i}.wav")
                 return await asyncio.gather(*(_bounded(i, s) for i, s in enumerate(scenes)))
 
             parts.extend(asyncio.run(_gen_all()))
@@ -573,7 +637,6 @@ def make_audio_into(pr: dict, scenes: list[dict], out_dir: Path, include_sfx: bo
 
     total_dur = sum(float(s["dur"]) for s in scenes)
     sfx_wav = None
-    # Respect Step 4's explicit include_sfx toggle cleanly (don't AND with Step 1's old value!)
     if include_sfx:
         evs = sfx_engine.motion_sfx_events(scenes)
         sfx_wav = sfx_engine.render_sfx_track(evs, total_dur, out_dir / "sfx.wav", master_gain=0.40)
@@ -595,7 +658,12 @@ def make_audio_into(pr: dict, scenes: list[dict], out_dir: Path, include_sfx: bo
         )
         return norm, scenes
     if sfx_wav:
-        return sfx_wav, scenes
+        norm = out_dir / "sfx_norm.wav"
+        subprocess.run(
+            ["ffmpeg", "-y", "-v", "error", "-i", str(sfx_wav), "-af", LOUDNORM_FILTER, "-ar", "48000", "-ac", "2", str(norm)],
+            check=True, capture_output=True, timeout=120,
+        )
+        return norm, scenes
     return None, scenes
 
 
@@ -621,6 +689,9 @@ def final(pid: str, s: FinalBody):
 
     wrap_id = "w_" + uuid.uuid4().hex[:10]
     est_len = round(sum(float(x.get("dur") or 4) for x in sc["scenes"]), 1)
+    if len(_ASYNC_JOBS) > 100:
+        for old_k in list(_ASYNC_JOBS.keys())[: len(_ASYNC_JOBS) - 80]:
+            _ASYNC_JOBS.pop(old_k, None)
     _ASYNC_JOBS[wrap_id] = {"id": wrap_id, "status": "audio", "note": "Preparing voice-over & SFX…", "motion_jid": None}
 
     def _bg():
@@ -644,6 +715,7 @@ def final(pid: str, s: FinalBody):
             _ASYNC_JOBS[wrap_id]["note"] = note
             pr["status"] = "final"
             pr["style"] = _sty(s)
+            pr["script"]["scenes"] = sc["scenes"]
             save(pr)
         except Exception as e:
             _ASYNC_JOBS[wrap_id]["status"] = "error"
@@ -659,9 +731,14 @@ def job(jid: str):
         w = _ASYNC_JOBS[jid]
         if w.get("motion_jid"):
             try:
-                mj = httpx.get(f"{MOTION}/job/{w['motion_jid']}", timeout=5).json()
+                r = httpx.get(f"{MOTION}/job/{w['motion_jid']}", timeout=5)
+                if r.status_code == 404:
+                    return {"id": jid, "status": "error", "error": "Motion render job expired or service restarted"}
+                mj = r.json()
                 if w.get("note") and not mj.get("note"):
                     mj["note"] = w["note"]
+                if mj.get("error") and not mj.get("status"):
+                    mj["status"] = "error"
                 return mj
             except Exception:
                 raise HTTPException(503, "Motion service is not running")

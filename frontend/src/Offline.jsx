@@ -1,4 +1,12 @@
-export default function Offline({ onRetry }) {
+import { useState } from 'react'
+
+export default function Offline({ onRetry, onOpenSettings }) {
+  const [checking, setChecking] = useState(false)
+  const retry = async () => {
+    if (!onRetry) return window.location.reload()
+    setChecking(true)
+    try { await onRetry() } finally { setChecking(false) }
+  }
   return (
     <div style={{
       display: 'flex',
@@ -19,16 +27,16 @@ export default function Offline({ onRetry }) {
       <div style={{ background: 'var(--panel2)', padding: '10px 16px', borderRadius: 8, border: '1px solid var(--line)', fontFamily: 'ui-monospace, monospace', fontSize: 13, color: 'var(--amber)' }}>
         .\start.ps1 &nbsp;(Windows) &nbsp;|&nbsp; ./start.sh &nbsp;(Mac/Linux)
       </div>
-      <div style={{ display: 'flex', gap: 10, marginTop: 6 }}>
-        <button className="btn" onClick={() => (onRetry ? onRetry() : window.location.reload())}>
-          Retry Connection
+      <div style={{ display: 'flex', gap: 10, marginTop: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
+        <button className="btn" disabled={checking} onClick={retry}>
+          {checking ? 'Checking…' : 'Retry Connection'}
         </button>
-        <button className="btn ghost" onClick={() => { window.location.hash = '#settings' }}>
+        <button className="btn ghost" onClick={() => { window.location.hash = '#settings'; onOpenSettings?.() }}>
           Settings &amp; Remote URL
         </button>
       </div>
       <p style={{ color: 'var(--muted)', fontSize: 12, marginTop: 10 }}>
-        🔒 Private, portable, and self-hosted with your own .env.local keys.
+        Private, portable, and self-hosted with your own .env.local keys.
       </p>
     </div>
   )

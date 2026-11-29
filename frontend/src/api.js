@@ -2,14 +2,22 @@ export function getApiBase() {
   return (localStorage.getItem('cf_api_base') || import.meta.env.VITE_API_BASE || '').replace(/\/$/, '')
 }
 export function setApiBase(url) {
-  const clean = (url || '').trim().replace(/\/$/, '')
-  if (clean) localStorage.setItem('cf_api_base', clean)
-  else localStorage.removeItem('cf_api_base')
+  let clean = (url || '').trim().replace(/\/+$/, '')
+  if (clean.endsWith('/api')) clean = clean.slice(0, -4)
+  if (!clean) {
+    localStorage.removeItem('cf_api_base')
+    return ''
+  }
+  if (!/^https?:\/\//i.test(clean)) {
+    throw new Error('Backend URL must start with http:// or https://')
+  }
+  localStorage.setItem('cf_api_base', clean)
+  return clean
 }
 export const mediaUrl = (p) => {
   if (!p) return ''
-  if (/^https?:\/\//.test(p)) return p
-  return getApiBase() + p
+  if (/^(https?:|blob:|data:)/i.test(p)) return p
+  return getApiBase() + (p.startsWith('/') ? p : '/' + p)
 }
 export const downloadUrl = (p, name = '') => {
   if (!p) return ''
@@ -123,8 +131,11 @@ export const api = {
   },
   youtube: {
     status: () => get('/api/publish/youtube/status'),
-    configure: (client_id, client_secret, redirect_uri = 'urn:ietf:wg:oauth:2.0:oob') =>
-      send('/api/publish/youtube/configure-credentials', { client_id, client_secret, redirect_uri }),
+    configure: (client_id, client_secret, redirect_uri = '') => {
+      const payload = { client_id, client_secret }
+      if (redirect_uri && redirect_uri.trim()) payload.redirect_uri = redirect_uri.trim()
+      return send('/api/publish/youtube/configure-credentials', payload)
+    },
     authUrl: () => get('/api/publish/youtube/auth-url'),
     exchangeCode: (code) => send('/api/publish/youtube/exchange-code', { code }),
     disconnect: () => send('/api/publish/youtube/disconnect', {}),

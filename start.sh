@@ -54,6 +54,14 @@ FRONT_MODE="dev"
 echo "Starting ClipForge PWA Frontend (:$PORT)..."
 (cd "$ROOT/frontend" && nohup npm run "$FRONT_MODE" -- --host "$FRONT_HOST" --port "$PORT" --strictPort >"$LOG_DIR/frontend.out.log" 2>"$LOG_DIR/frontend.err.log" & echo $! >"$LOG_DIR/frontend.pid")
 
+cleanup_on_err() {
+  local rc=$?
+  if [[ "$rc" -ne 0 ]]; then
+    bash "$ROOT/stop.sh" >/dev/null 2>&1 || true
+  fi
+}
+trap cleanup_on_err EXIT
+
 wait_url() {
   local url="$1"
   for _ in $(seq 1 25); do
@@ -79,6 +87,7 @@ if [[ "$SHARE" -eq 1 ]] && command -v cloudflared >/dev/null 2>&1; then
   done
 fi
 
+trap - EXIT
 echo ""
 echo "ClipForge Studio is LIVE!"
 echo "  Local PWA URL: http://localhost:$PORT"

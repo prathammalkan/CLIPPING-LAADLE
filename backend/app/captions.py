@@ -44,8 +44,11 @@ _FONT_CACHE: dict[str, "_FontMetric"] = {}
 
 
 def _t(sec: float) -> str:
-    s = max(0.0, float(sec))
-    return f"{int(s // 3600)}:{int(s % 3600 // 60):02d}:{s % 60:05.2f}"
+    cs = max(0, int(round(float(sec) * 100)))
+    hh = cs // 360000
+    mm = (cs % 360000) // 6000
+    ss = (cs % 6000) / 100.0
+    return f"{hh}:{mm:02d}:{ss:05.2f}"
 
 
 def _esc(text: str) -> str:
@@ -268,8 +271,8 @@ def build_ass(
 
     base_size = int(round(st["size"] * font_scale * scale_k))
     if layout in ("gameplay_reference", "gameplay"):
-        base_size = int(round(72 * font_scale * scale_k))
-        ow = int(round(5 * scale_k))
+        base_size = max(int(round(62 * scale_k)), min(int(round(112 * scale_k)), int(round(base_size * 0.78))))
+        ow = max(3, int(round(st["ow"] * 0.75 * scale_k)))
     else:
         ow = int(round(st["ow"] * scale_k))
     shad = int(round(st["shadow"] * scale_k))
@@ -343,9 +346,11 @@ def build_ass(
 
     for gi, g in enumerate(gs):
         g_start = g[0]["s"]
-        g_end = g[-1]["e"] + TAIL
+        g_end = max(g[-1]["e"] + TAIL, g[-1]["s"] + 0.08)
         if gi + 1 < len(gs):
-            g_end = min(g_end, gs[gi + 1][0]["s"])
+            next_grp_s = gs[gi + 1][0]["s"]
+            if next_grp_s > g_start + 0.05:
+                g_end = min(g_end, next_grp_s)
 
         texts = [re.sub(r"[.,;:]+$", "", w["w"]) or w["w"] for w in g]
         # Guarantee zero tofu boxes: transliterate any non-Latin non-Devanagari tokens (e.g. Urdu/Arabic/Cyrillic)

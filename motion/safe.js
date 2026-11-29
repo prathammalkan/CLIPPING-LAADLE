@@ -11,6 +11,16 @@ const PAL = {
   keynote: ["07090f", "0d1324", "F4F7FF", "38BDF8"], investigation: ["121110", "1d1917", "F2ECE1", "EF4444"],
   blueprint: ["0a2540", "061a30", "E6F4FF", "38E8FF"], risograph: ["f4ead5", "f4ead5", "1C244B", "FF4F64"],
   crt: ["050d08", "0b2213", "B8FFCB", "22FF66"], editorial: ["141210", "141210", "F5EFE6", "D4AF37"],
+  folk_katha: ["140b06", "28150b", "FFF5E1", "FF9E2C"],
+  kalamkari_epic: ["0c1614", "1a2a24", "F9EFE1", "D99A4E"],
+  myth_dossier: ["111216", "1b1d24", "F0EDE6", "E0B15A"],
+  code_tutorial: ["0c0f17", "141b29", "EAF2FF", "38BDF8"],
+  framed_gallery: ["121110", "1d1b18", "FAF6EE", "C99752"],
+  topdown_poetic: ["0f1210", "1b221e", "F3EFE6", "8CC084"],
+  whiteboard_comic: ["171a1c", "23282c", "F4F6F8", "E67E4D"],
+  style_listicle: ["0d0f18", "181d30", "FFFFFF", "60A5FA"],
+  cyber_tech: ["060913", "0e1729", "E2F1FF", "00F2FE"],
+  vox_paper: ["191714", "26231e", "FFFDF5", "FFCC00"],
 };
 
 function normHex6(hex, fallback) {
@@ -74,4 +84,4 @@ function render({ project, style, out, fps, W, H, audio, workdir }) {
   });
 }
 
-module.exports = { render };
+module.exports = { render, ass };

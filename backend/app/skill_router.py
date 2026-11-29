@@ -109,8 +109,8 @@ def route_task(b: RouteReq):
             "action": action or {"tab": tab, "style": style, "arc": arc},
         }
 
-    # Route 0: Gameplay-to-Story / Gameplay Clipper Mode
-    if any(k in q for k in ("gameplay", "game video", "gta", "minecraft", "elden", "valorant", "fortnite", "cod", "bgmi", "pubg", "red dead", "cyberpunk", "playworld", "gaming story")):
+    # Route 0: Gameplay-to-Story / Gameplay Clipper Mode (word-boundary safe so 'coding' != 'cod')
+    if re.search(r"\b(?:gameplay|game video|gta|minecraft|elden|valorant|fortnite|cod|bgmi|pubg|red dead|cyberpunk|playworld|gaming story)\b", q):
         return resp(
             primary={"id": "gameplay-clipper", "name": "Gameplay & Viral Clipper", "engine": "yt-dlp + Deno EJS + Groq Whisper + NVENC"},
             chain=["YouTube Heatmap + RMS Peak Mining", "Groq Whisper / Faster-Whisper STT", "Timely 9:16 Facecam + Gameplay Split", "Yellow Hinglish/English Karaoke Captions", "NVENC Export"],
@@ -258,19 +258,19 @@ def route_task(b: RouteReq):
     # Route 9 (Default Best Route): 9:16 Viral Motion Reels
     style = "whiteboard_comic"
     arc = "hook_payoff"
-    if any(k in q for k in ("myth", "katha", "ram", "shiva", "bhairav", "shani", "hanuman", "asura", "hindu", "history", "legend")):
-        style = "kalamkari_epic" if any(x in q for x in ("ram", "epic", "hanuman", "patala", "ring")) else ("myth_dossier" if "vs" in q or "fact" in q else "folk_katha")
-        arc = "myth_buster" if "vs" in q or "myth" in q else "man_in_hole"
-    elif any(k in q for k in ("code", "ai", "claude", "tutorial", "step", "prompt", "workflow")):
+    if re.search(r"\b(?:myth|katha|ram|shiva|bhairav|shani|hanuman|asura|hindu|history|legend|mythology)\b", q):
+        style = "kalamkari_epic" if re.search(r"\b(?:ram|epic|hanuman|patala|ring)\b", q) else ("myth_dossier" if re.search(r"\bvs\b|fact", q) else "folk_katha")
+        arc = "myth_buster" if re.search(r"\bvs\b|myth", q) else "man_in_hole"
+    elif re.search(r"\b(?:code|coding|ai|claude|tutorial|step|prompt|workflow)\b", q):
         style = "code_tutorial"
         arc = "how_it_works"
-    elif any(k in q for k in ("eli5", "explain like", "whiteboard", "simple", "funny", "comedy", "api")):
+    elif re.search(r"\b(?:eli5|explain like|whiteboard|simple|funny|comedy|api)\b", q):
         style = "whiteboard_comic"
         arc = "how_it_works"
-    elif any(k in q for k in ("mughal", "poetry", "song", "music", "aesthetic", "miniature")):
+    elif re.search(r"\b(?:mughal|poetry|song|music|aesthetic|miniature)\b", q):
         style = "framed_gallery"
         arc = "story_spine"
-    elif any(k in q for k in ("top ", "10 ", "5 ", "list", "styles", "tools")):
+    elif re.search(r"\b(?:top|10|5|list|styles|tools)\b", q):
         style = "style_listicle"
         arc = "listicle"
 
@@ -420,10 +420,15 @@ def captions_safezone_review(b: SafeZoneReq):
         if src.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp"):
             base_im = Image.open(src).convert("RGB")
         else:
+            from .ffutils import ffprobe_duration
+            vid_dur = ffprobe_duration(src)
+            ss = max(0.0, min(max(0.0, vid_dur - 0.2), float(b.timestamp_s))) if vid_dur > 0 else max(0.0, float(b.timestamp_s))
             subprocess.run(
-                ["ffmpeg", "-y", "-v", "error", "-ss", str(max(0.0, b.timestamp_s)), "-i", str(src), "-frames:v", "1", "-q:v", "2", str(frame_jpg)],
+                ["ffmpeg", "-y", "-v", "error", "-ss", f"{ss:.2f}", "-i", str(src), "-frames:v", "1", "-q:v", "2", str(frame_jpg)],
                 check=True, capture_output=True, timeout=20,
             )
+            if not frame_jpg.exists():
+                raise HTTPException(422, "Could not extract video frame for safezone preview")
             base_im = Image.open(frame_jpg).convert("RGB")
             frame_jpg.unlink(missing_ok=True)
 
@@ -436,14 +441,9 @@ def captions_safezone_review(b: SafeZoneReq):
     try:
         bold_p = fonts_dir / "Poppins-ExtraBold.ttf"
         reg_p = fonts_dir / "Inter-Variable.ttf"
-        if bold_p.exists() and reg_p.exists():
-            f_title = ImageFont.truetype(str(bold_p), 18)
-            f_cap = ImageFont.truetype(str(bold_p), 22)
-            f_sm = ImageFont.truetype(str(reg_p), 13)
-        else:
-            f_title = ImageFont.truetype(r"C:\Windows\Fonts\arialbd.ttf", 18)
-            f_cap = ImageFont.truetype(r"C:\Windows\Fonts\arialbd.ttf", 22)
-            f_sm = ImageFont.truetype(r"C:\Windows\Fonts\arial.ttf", 13)
+        f_title = ImageFont.truetype(str(bold_p), 18) if bold_p.exists() else ImageFont.load_default()
+        f_cap = ImageFont.truetype(str(bold_p), 22) if bold_p.exists() else ImageFont.load_default()
+        f_sm = ImageFont.truetype(str(reg_p), 10) if reg_p.exists() else ImageFont.load_default()
     except Exception:
         f_title = f_cap = f_sm = ImageFont.load_default()
 
@@ -463,12 +463,13 @@ def captions_safezone_review(b: SafeZoneReq):
         draw.rectangle([x0 + int(tw * right_frac), y0 + int(th * 0.42), x0 + tw, y0 + th], fill=col)
         # Bottom caption/handle danger zone
         draw.rectangle([x0, y0 + int(th * bot_frac), x0 + tw, y0 + th], fill=col)
-        # Simulated right-side icons
-        for bi, sym in enumerate(["♥", "💬", "↗", "♪"]):
+        # Simulated right-side action buttons (ASCII-safe so Inter-Variable never renders tofu boxes)
+        for bi, sym in enumerate(["LIKE", "CMT", "SHR", "SFX"]):
             cy = y0 + int(th * (0.48 + bi * 0.085))
             cx = x0 + int(tw * 0.91)
-            draw.ellipse([cx - 14, cy - 14, cx + 14, cy + 14], fill=(20, 20, 24, 190), outline=(255, 255, 255, 210))
-            draw.text((cx - 5, cy - 8), sym, fill=(255, 255, 255), font=f_sm)
+            draw.ellipse([cx - 15, cy - 15, cx + 15, cy + 15], fill=(20, 20, 24, 195), outline=(255, 255, 255, 210))
+            sb = draw.textbbox((0, 0), sym, font=f_sm)
+            draw.text((cx - (sb[2] - sb[0]) // 2, cy - (sb[3] - sb[1]) // 2), sym, fill=(255, 255, 255), font=f_sm)
         # Green Safe Zone box
         draw.rectangle([x0 + 14, y0 + int(th * 0.12), x0 + int(tw * (right_frac - 0.02)), y0 + int(th * (bot_frac - 0.02))], outline=(50, 235, 130, 220), width=2)
         # Draw sample caption at requested position_pct
@@ -732,7 +733,7 @@ def catalog_installed():
                 continue
             fm = _parse_frontmatter(sk_md.read_text(encoding="utf-8", errors="replace"))
             info = meta_map.get(d.name, {})
-            lic = info.get("license") or fm.get("license") or ("AGPL-3.0" if d.name == "voicestudio" else "MIT")
+            lic = info.get("license") or fm.get("license") or ("AGPL-3.0" if d.name == "voicestudio" else "Check SKILL.md")
             items.append({
                 "id": d.name,
                 "name": fm.get("name") or d.name,

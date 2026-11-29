@@ -26,8 +26,19 @@ export function MotionCardDrawer({ onInsertCard, onClose }) {
   }
 
   useEffect(() => {
-    loadCards()
+    const t = setTimeout(() => { loadCards() }, q ? 160 : 0)
+    return () => clearTimeout(t)
   }, [q, style, purpose])
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return
+      if (previewCard) setPreviewCard(null)
+      else if (onClose) onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [previewCard, onClose])
 
   const handleInsert = (c) => {
     if (onInsertCard) {
@@ -38,7 +49,7 @@ export function MotionCardDrawer({ onInsertCard, onClose }) {
   }
 
   return (
-    <div className="modal">
+    <div className="modal" role="dialog" aria-modal="true" aria-label="406 Motion Cards Library">
       <div className="card" style={{ maxWidth: 1040, maxHeight: '92vh', display: 'flex', flexDirection: 'column' }}>
         <div className="head" style={{ marginBottom: 12 }}>
           <div>

@@ -1,6 +1,15 @@
 {
   "analyzed_at": "2026-11-18",
   "source_directory": "reference-styles",
+  "style_aliases": {
+    "folk_katha": "folk_mythology_katha",
+    "kalamkari_epic": "illuminated_kalamkari_epic",
+    "myth_dossier": "myth_dossier_explainer_cta",
+    "code_tutorial": "viral_hook_plus_code_tutorial",
+    "framed_gallery": "framed_art_showcase_card",
+    "whiteboard_comic": "stylized_3d_dialogue_whiteboard",
+    "style_listicle": "rapid_10_style_listicle"
+  },
   "video_count": 9,
   "technical_baseline": {
     "aspect_ratio": "9:16",

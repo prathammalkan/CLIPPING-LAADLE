@@ -1,5 +1,5 @@
 const PREFIX = 'clipforge-'
-const CACHE = `${PREFIX}v5`
+const CACHE = `${PREFIX}v6`
 const SHELL = ['/', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png']
 
 self.addEventListener('message', (event) => {
@@ -28,7 +28,7 @@ self.addEventListener('install', (event) => {
           }
         }
       } catch {}
-    }).then(() => self.skipWaiting())
+    })
   )
 })
 
@@ -50,7 +50,18 @@ self.addEventListener('fetch', (event) => {
 
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request).catch(async () => {
+      fetch(request).then(async (res) => {
+        if (res.ok && res.type === 'basic') {
+          const cache = await caches.open(CACHE)
+          cache.put('/', res.clone()).catch(() => {})
+          return res
+        }
+        if (res.status >= 500) {
+          const hit = await caches.match('/')
+          if (hit) return hit
+        }
+        return res
+      }).catch(async () => {
         const hit = await caches.match('/')
         return hit || new Response(
           '<!doctype html><html><body style="background:#09090b;color:#f4f4f6;font-family:sans-serif;padding:30px;text-align:center;"><h2>ClipForge Offline</h2><p>Backend unreachable. Start ClipForge via ./start.ps1 or ./start.sh.</p></body></html>',
@@ -67,11 +78,15 @@ self.addEventListener('fetch', (event) => {
     caches.open(CACHE).then(async (cache) => {
       const cached = await cache.match(request)
       if (cached) return cached
-      const response = await fetch(request)
-      if (response.ok && response.type === 'basic') {
-        await cache.put(request, response.clone())
+      try {
+        const response = await fetch(request)
+        if (response.ok && response.type === 'basic') {
+          await cache.put(request, response.clone())
+        }
+        return response
+      } catch {
+        return new Response('', { status: 504, statusText: 'Offline' })
       }
-      return response
     })
   )
 })

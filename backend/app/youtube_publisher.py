@@ -3,10 +3,12 @@ Uses official Google Cloud OAuth2 Client (`google-api-python-client`) with zero 
 Free Quota: 10,000 units/day (~6 full HD Shorts/day).
 """
 from __future__ import annotations
+import html
 import json
 import os
-from pathlib import Path
-from typing import Optional
+import secrets
+import time
+from urllib.parse import parse_qs, urlparse
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
@@ -17,6 +19,7 @@ router = APIRouter(prefix="/api/publish/youtube", tags=["youtube_publisher"])
 DATA = ffutils.DATA
 OAUTH_FILE = DATA / "youtube_oauth.json"
 CLIENT_SECRETS_FILE = DATA / "youtube_client_secret.json"
+_PENDING_STATES: dict[str, tuple[float, str]] = {}
 
 SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.readonly"]
 
@@ -157,34 +160,33 @@ def configure_client_secrets(b: ClientSecretsConfig):
 
 
 @router.get("/auth-url")
-def get_auth_url(flow_type: str = "auto"):
-    """Generate YouTube OAuth2 consent URL (supports both web redirect callback and desktop OOB)."""
+def get_auth_url(flow_type: str = "web"):
+    """Generate YouTube OAuth2 consent URL using non-deprecated loopback HTTP callback + CSRF state."""
     _ensure_client_secrets_from_env()
     if not CLIENT_SECRETS_FILE.exists():
         raise HTTPException(400, "Configure Google Client ID & Secret in Settings first")
 
     from google_auth_oauthlib.flow import InstalledAppFlow
     flow = InstalledAppFlow.from_client_secrets_file(str(CLIENT_SECRETS_FILE), SCOPES)
-
-    raw_cfg = json.loads(CLIENT_SECRETS_FILE.read_text(encoding="utf-8"))
-    is_web = "web" in raw_cfg and "installed" not in raw_cfg
-
-    if flow_type == "web" or (flow_type == "auto" and is_web):
-        flow.redirect_uri = "http://localhost:8000/api/publish/youtube/callback"
-    else:
-        flow.redirect_uri = "urn:ietf:wg:oauth:2.0:oob"
-
-    auth_url, _ = flow.authorization_url(prompt="consent", access_type="offline")
-    return {"auth_url": auth_url, "redirect_uri": flow.redirect_uri}
+    redirect_uri = "http://localhost:8000/api/publish/youtube/callback"
+    flow.redirect_uri = redirect_uri
+    st_tok = secrets.token_urlsafe(24)
+    now = time.time()
+    for k in [k for k, (ts, _) in _PENDING_STATES.items() if now - ts > 900]:
+        _PENDING_STATES.pop(k, None)
+    _PENDING_STATES[st_tok] = (now, redirect_uri)
+    auth_url, _ = flow.authorization_url(prompt="consent", access_type="offline", state=st_tok, include_granted_scopes="true")
+    return {"auth_url": auth_url, "redirect_uri": redirect_uri}
 
 
 @router.get("/callback")
-def oauth_callback(code: str = "", error: str = ""):
-    """Automatic Google OAuth2 browser callback handler."""
+def oauth_callback(code: str = "", error: str = "", state: str = ""):
+    """Automatic Google OAuth2 browser callback handler with CSRF check & HTML escaping."""
     if error:
+        safe_err = html.escape(error)
         return HTMLResponse(f"""
         <!DOCTYPE html><html><body style="font-family:sans-serif;background:#09090b;color:#ef4444;text-align:center;padding:50px;">
-        <h2>Google Authentication Error</h2><p>{error}</p></body></html>
+        <h2>Google Authentication Error</h2><p>{safe_err}</p></body></html>
         """)
     if not code:
         return HTMLResponse("""
@@ -192,13 +194,21 @@ def oauth_callback(code: str = "", error: str = ""):
         <h2>Missing authorization code</h2></body></html>
         """)
 
+    if _PENDING_STATES and state not in _PENDING_STATES:
+        return HTMLResponse("""
+        <!DOCTYPE html><html><body style="font-family:sans-serif;background:#09090b;color:#ef4444;text-align:center;padding:50px;">
+        <h2>Invalid or expired OAuth state</h2><p>Please restart authentication from ClipForge.</p></body></html>
+        """, status_code=400)
+    expected_uri = _PENDING_STATES.pop(state, (0.0, ""))[1] if state else ""
+
+    _ensure_client_secrets_from_env()
     from google_auth_oauthlib.flow import InstalledAppFlow
-    candidates = [
+    candidates = [u for u in [
+        expected_uri,
         "http://localhost:8000/api/publish/youtube/callback",
         "http://127.0.0.1:8000/api/publish/youtube/callback",
         "http://localhost",
-        "urn:ietf:wg:oauth:2.0:oob",
-    ]
+    ] if u]
     for r_uri in candidates:
         try:
             flow = InstalledAppFlow.from_client_secrets_file(str(CLIENT_SECRETS_FILE), SCOPES)
@@ -207,6 +217,7 @@ def oauth_callback(code: str = "", error: str = ""):
             creds = flow.credentials
             OAUTH_FILE.write_text(creds.to_json(), encoding="utf-8")
             frontend_home = (os.getenv("FRONTEND_URL") or "http://localhost:5173").strip()
+            safe_home_href = html.escape(frontend_home, quote=True)
             return HTMLResponse(f"""
             <!DOCTYPE html>
             <html>
@@ -217,7 +228,7 @@ def oauth_callback(code: str = "", error: str = ""):
                     <h2 style="color:#22c55e;margin:0 0 8px;">YouTube Connected!</h2>
                     <p style="color:#a1a1aa;font-size:14px;line-height:1.5;">Your YouTube channel has been authenticated successfully in ClipForge Studio.</p>
                     <div style="margin-top:24px;">
-                        <a href="{frontend_home}" style="display:inline-block;background:#6366f1;color:#fff;text-decoration:none;font-weight:600;padding:10px 22px;border-radius:8px;font-size:14px;">Return to ClipForge PWA</a>
+                        <a href="{safe_home_href}" style="display:inline-block;background:#6366f1;color:#fff;text-decoration:none;font-weight:600;padding:10px 22px;border-radius:8px;font-size:14px;">Return to ClipForge PWA</a>
                     </div>
                     <script>
                         setTimeout(() => {{ if (window.opener) {{ window.close(); }} else {{ window.location.href = {json.dumps(frontend_home)}; }} }}, 2200);
@@ -229,7 +240,7 @@ def oauth_callback(code: str = "", error: str = ""):
         except Exception:
             continue
 
-    return HTMLResponse("<h3>Could not exchange token. Please try again.</h3>")
+    return HTMLResponse("<h3>Could not exchange token. Please try again.</h3>", status_code=400)
 
 
 class AuthCodeReq(BaseModel):
@@ -238,26 +249,30 @@ class AuthCodeReq(BaseModel):
 
 @router.post("/exchange-code")
 def exchange_code(b: AuthCodeReq):
-    """Exchange authorization code for persistent refresh token (supports OOB and localhost redirect URIs)."""
-    code = b.code.strip()
-    if not code:
+    """Exchange authorization code (or pasted loopback redirect URL containing ?code=...) for refresh token."""
+    raw = (b.code or "").strip()
+    if raw.startswith(("http://", "https://")):
+        qs = parse_qs(urlparse(raw).query)
+        raw = (qs.get("code") or [""])[0].strip()
+    if not raw:
         raise HTTPException(400, "Authorization code is required")
+    _ensure_client_secrets_from_env()
     if not CLIENT_SECRETS_FILE.exists():
         raise HTTPException(400, "Client secrets file missing")
 
     from google_auth_oauthlib.flow import InstalledAppFlow
     last_err = None
     candidates = [
-        "urn:ietf:wg:oauth:2.0:oob",
         "http://localhost:8000/api/publish/youtube/callback",
         "http://127.0.0.1:8000/api/publish/youtube/callback",
         "http://localhost",
+        "urn:ietf:wg:oauth:2.0:oob",
     ]
     for r_uri in candidates:
         try:
             flow = InstalledAppFlow.from_client_secrets_file(str(CLIENT_SECRETS_FILE), SCOPES)
             flow.redirect_uri = r_uri
-            flow.fetch_token(code=code)
+            flow.fetch_token(code=raw)
             creds = flow.credentials
             OAUTH_FILE.write_text(creds.to_json(), encoding="utf-8")
             return {"ok": True, "message": "Successfully connected to YouTube!"}
@@ -302,10 +317,11 @@ def upload_youtube_short(b: UploadReq):
     if not in_file.exists():
         raise HTTPException(404, f"Video file not found: {raw_path}")
 
-    # Ensure title contains #Shorts if is_short is True
-    title = b.title.strip()
+    title = b.title.strip() or "Viral Short"
     if b.is_short and "#Shorts" not in title and "#shorts" not in title:
-        title = f"{title} #Shorts"
+        title = f"{title[:92].rstrip()} #Shorts"
+    else:
+        title = title[:100]
 
     desc = (b.description or "").strip()
     if b.is_short and "#Shorts" not in desc and "#shorts" not in desc:
@@ -315,15 +331,16 @@ def upload_youtube_short(b: UploadReq):
     if b.is_short and "Shorts" not in tags:
         tags.extend(["Shorts", "Viral", "YouTubeShorts"])
 
+    safe_privacy = b.privacy_status if b.privacy_status in ("public", "unlisted", "private") else "unlisted"
     body = {
         "snippet": {
-            "title": title[:100],
+            "title": title,
             "description": desc[:5000],
             "tags": tags[:25],
             "categoryId": "22",  # People & Blogs
         },
         "status": {
-            "privacyStatus": b.privacy_status if b.privacy_status in ("public", "unlisted", "private") else "unlisted",
+            "privacyStatus": safe_privacy,
             "selfDeclaredMadeForKids": False,
         },
     }
@@ -333,8 +350,15 @@ def upload_youtube_short(b: UploadReq):
 
     request = service.videos().insert(part="snippet,status", body=body, media_body=media)
     response = None
+    retries = 0
     while response is None:
-        status, response = request.next_chunk()
+        try:
+            _, response = request.next_chunk()
+        except Exception as chunk_err:
+            retries += 1
+            if retries > 3:
+                raise HTTPException(502, f"YouTube upload interrupted: {str(chunk_err)[:180]}") from chunk_err
+            time.sleep(1.5 * retries)
 
     vid_id = response.get("id")
     shorts_url = f"https://youtube.com/shorts/{vid_id}"
@@ -346,5 +370,5 @@ def upload_youtube_short(b: UploadReq):
         "shorts_url": shorts_url,
         "watch_url": watch_url,
         "title": title,
-        "privacy": b.privacy_status,
+        "privacy": safe_privacy,
     }

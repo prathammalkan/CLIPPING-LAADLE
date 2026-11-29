@@ -1,6 +1,7 @@
 // ClipForge Central Design & Preset Constants
 
 export const CAPTION_STYLES = {
+  timely:  ['#fff', '#fff000', 'TIMELY', 'Yellow reveal'],
   bounce:  ['#fff', '#fff000', 'BOUNCE', 'Yellow pop'],
   hormozi: ['#fff', '#ffe500', 'HORMOZI', 'Reveal'],
   neon:    ['#00ffff', '#ff007f', 'GTA NEON', 'Cyber glow'],

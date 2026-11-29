@@ -1,0 +1,15 @@
+.git
+.env
+.env.*
+env.local
+*cookies*.txt
+data/
+backend/data/
+backend/.venv/
+frontend/node_modules/
+frontend/dist/
+motion/node_modules/
+**/__pycache__/
+*.pyc
+*.pyo
+*.log

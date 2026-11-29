@@ -36,11 +36,14 @@ _FALLBACK_POOLS = {
     "bulk": [
         "gemini-3.5-flash-lite",
         "gemini-3.1-flash-lite",
+        "gemma-4-31b-it",
     ],
     "light": [
         "gemini-3.5-flash-lite",
         "gemini-3.1-flash-lite",
         "gemini-2.5-flash-lite",
+        "gemma-4-31b-it",
+        "gemma-4-26b-a4b-it",
     ],
     "groq_llm": [
         "qwen/qwen3.8-27b",
@@ -279,8 +282,10 @@ def _check_fit(
     ash_lim = lim.get("ash", 0)
     asd_lim = lim.get("asd", 0)
 
-    if rpm_lim > 0 and (len(m["req_ts"]) + 1) > max(1, int(rpm_lim * ratio)):
-        return False, f"RPM {len(m['req_ts'])}/{rpm_lim}"
+    if rpm_lim > 0:
+        cap = max(1, int(rpm_lim * ratio)) if ratio < 0.90 else max(1, round(rpm_lim * ratio))
+        if (len(m["req_ts"]) + 1) > cap:
+            return False, f"RPM {len(m['req_ts'])}/{rpm_lim}"
     if rpd_lim > 0 and (m["rpd"] + 1) > max(1, int(rpd_lim * ratio)):
         return False, f"RPD {m['rpd']}/{rpd_lim}"
     if tpm_lim > 0 and est_tokens > 0:
@@ -408,14 +413,14 @@ def pick_key_model_pairs(
             kid = k_tuple[0]
             active_rpm = 0
             total_rpd = 0
-            is_cooling = 0
+            auth_bad = 0
             for sk, data in st.get("models", {}).items():
                 if sk.startswith(f"{kid}::"):
                     active_rpm += len([t for t in data.get("req_ts", []) if now - t < 60.0])
                     total_rpd += int(data.get("rpd", 0))
-                    if data.get("cooldown_until", 0) > now:
-                        is_cooling = 1
-            return (is_cooling, active_rpm, total_rpd)
+                    if data.get("cooldown_until", 0) > now and "invalid" in str(data.get("cooldown_reason", "")).lower():
+                        auth_bad = 1
+            return (auth_bad, active_rpm, total_rpd)
 
         sorted_keys = sorted(keys, key=_key_load)
 
@@ -497,6 +502,15 @@ def next_reset_seconds(provider: str, pool_names: list[str]) -> int:
                 if rpd_lim > 0 and (m["rpd"] + 1) > max(1, int(rpd_lim * hard)):
                     waits.append(_sec_until_utc_midnight())
                     continue
+                asd_lim = lim.get("asd", 0)
+                if asd_lim > 0 and float(m.get("asd", 0.0)) >= asd_lim * hard:
+                    waits.append(_sec_until_utc_midnight())
+                    continue
+                ash_lim = lim.get("ash", 0)
+                if ash_lim > 0 and sum(e[1] for e in m.get("aud_ev", [])) >= ash_lim * hard and m.get("aud_ev"):
+                    oldest = min(e[0] for e in m["aud_ev"])
+                    waits.append(max(15, int(3605 - (now - oldest))))
+                    continue
                 if m["req_ts"]:
                     oldest = min(m["req_ts"])
                     waits.append(max(5, int(62 - (now - oldest))))
@@ -568,15 +582,20 @@ def snapshot() -> dict:
             active_keys = pkeys if pkeys else [(None, "", "Key #1")]
 
             for kid, _, klabel in active_keys:
-                m = _entry(mid, kid)
+                sk = _slot_key(mid, kid)
+                m = st.get("models", {}).get(sk) or {}
+                req_ts = [t for t in m.get("req_ts", []) if now - t < 60.0]
+                tok_ev = [e for e in m.get("tok_ev", []) if now - e[0] < 60.0]
+                aud_ev = [e for e in m.get("aud_ev", []) if now - e[0] < 3600.0]
                 # Also merge legacy unkeyed stats into Key #1 so historical single-key counters still display
                 leg = st["models"].get(mid) if (kid and klabel == "Key #1") else None
-                rpm = len(m["req_ts"]) + (len([t for t in leg.get("req_ts", []) if now - t < 60.0]) if leg else 0)
-                tpm = int(sum(e[1] for e in m["tok_ev"])) + (int(sum(e[1] for e in leg.get("tok_ev", []) if now - e[0] < 60.0)) if leg else 0)
+                rpm = len(req_ts) + (len([t for t in leg.get("req_ts", []) if now - t < 60.0]) if leg else 0)
+                tpm = int(sum(e[1] for e in tok_ev)) + (int(sum(e[1] for e in leg.get("tok_ev", []) if now - e[0] < 60.0)) if leg else 0)
                 rpd = int(m.get("rpd", 0)) + (int(leg.get("rpd", 0)) if leg else 0)
-                ash = round(sum(e[1] for e in m["aud_ev"]) + (sum(e[1] for e in leg.get("aud_ev", []) if now - e[0] < 3600.0) if leg else 0.0), 1)
+                ash = round(sum(e[1] for e in aud_ev) + (sum(e[1] for e in leg.get("aud_ev", []) if now - e[0] < 3600.0) if leg else 0.0), 1)
                 asd = round(float(m.get("asd", 0.0)) + (float(leg.get("asd", 0.0)) if leg else 0.0), 1)
-                cd = max(0, int(m["cooldown_until"] - now)) if m["cooldown_until"] > now else 0
+                cu = float(m.get("cooldown_until", 0.0))
+                cd = max(0, int(cu - now)) if cu > now else 0
 
                 rpd_lim = lim.get("rpd", 0)
                 ash_lim = lim.get("ash", 0)

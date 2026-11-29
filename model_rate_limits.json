@@ -17,12 +17,15 @@
     ],
     "high_rpd_bulk_fast": [
       "gemini-3.5-flash-lite",
-      "gemini-3.1-flash-lite"
+      "gemini-3.1-flash-lite",
+      "gemma-4-31b-it"
     ],
     "ultra_high_rpd_light_text": [
       "gemini-3.5-flash-lite",
       "gemini-3.1-flash-lite",
-      "gemini-2.5-flash-lite"
+      "gemini-2.5-flash-lite",
+      "gemma-4-31b-it",
+      "gemma-4-26b-a4b-it"
     ],
     "groq_llm_overflow": [
       "qwen/qwen3.8-27b",

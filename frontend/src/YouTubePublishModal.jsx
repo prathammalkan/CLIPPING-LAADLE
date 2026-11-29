@@ -29,6 +29,14 @@ export function YouTubePublishModal({ videoPath, defaultTitle = '', onClose }) {
     loadStatus()
   }, [])
 
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === 'Escape' && onClose) onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
   const handleSaveCredentials = async () => {
     if (!cfg.client_id || !cfg.client_secret) {
       toast('Client ID and Client Secret are required', 'error')
@@ -88,11 +96,15 @@ export function YouTubePublishModal({ videoPath, defaultTitle = '', onClose }) {
       toast('No video specified for upload', 'error')
       return
     }
+    if (!title.trim()) {
+      toast('Please enter a Shorts title before uploading', 'error')
+      return
+    }
     setBusy('upload')
     try {
       const res = await api.youtube.upload({
         video_path: videoPath,
-        title,
+        title: title.trim(),
         description: desc,
         privacy_status: privacy,
         is_short: true,
@@ -106,7 +118,7 @@ export function YouTubePublishModal({ videoPath, defaultTitle = '', onClose }) {
   }
 
   return (
-    <div className="modal">
+    <div className="modal" role="dialog" aria-modal="true" aria-label="Publish YouTube Short">
       <div className="card" style={{ maxWidth: 580, maxHeight: '90vh', overflow: 'auto' }}>
         <div className="head">
           <div className="row tight" style={{ alignItems: 'center', gap: 8 }}>
@@ -199,7 +211,7 @@ export function YouTubePublishModal({ videoPath, defaultTitle = '', onClose }) {
               <button
                 className="btn ok"
                 style={{ flex: 1 }}
-                disabled={busy === 'upload'}
+                disabled={busy === 'upload' || !title.trim()}
                 onClick={handleUpload}
               >
                 {busy === 'upload' ? <><Spinner /> Uploading to YouTube Shorts…</> : 'Publish to YouTube Shorts Now'}
@@ -219,8 +231,8 @@ export function YouTubePublishModal({ videoPath, defaultTitle = '', onClose }) {
             >
               <b>Connect Your Free Google Cloud YouTube API</b>
               <p style={{ fontSize: 12, color: 'var(--dim)', margin: '4px 0 8px' }}>
-                1. Go to Google Cloud Console (console.cloud.google.com) → Enable YouTube Data API v3.<br />
-                2. Create an OAuth 2.0 Client ID (Desktop App).<br />
+                1. Go to Google Cloud Console (console.cloud.google.com) &rarr; Enable YouTube Data API v3.<br />
+                2. Create an OAuth 2.0 Client ID (Desktop App or Web App with <code>http://localhost:8000/api/publish/youtube/callback</code>).<br />
                 3. Paste the Client ID and Client Secret below:
               </p>
               <Field label="Client ID">
@@ -250,7 +262,7 @@ export function YouTubePublishModal({ videoPath, defaultTitle = '', onClose }) {
             {authUrl ? (
               <div style={{ marginTop: 12 }}>
                 <p style={{ fontSize: 13 }}>
-                  Click the link below to authorize your Google account, then paste the authorization code:
+                  Authorize your Google account — if it redirects back locally it connects automatically, otherwise paste the code or full redirect URL below:
                 </p>
                 <div style={{ margin: '8px 0' }}>
                   <a
@@ -262,11 +274,11 @@ export function YouTubePublishModal({ videoPath, defaultTitle = '', onClose }) {
                     Open Google Authorization Page ↗
                   </a>
                 </div>
-                <Field label="Authorization Code">
+                <Field label="Authorization Code or Redirect URL">
                   <input
                     value={authCode}
                     onChange={e => setAuthCode(e.target.value)}
-                    placeholder="Paste 4/0A... code here"
+                    placeholder="Paste code or http://localhost:8000/...?code=..."
                   />
                 </Field>
                 <button

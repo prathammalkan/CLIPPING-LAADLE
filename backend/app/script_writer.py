@@ -3,14 +3,12 @@ Utilizes dynamic key rotation (3 Gemini + 3 Groq keys) to construct structured s
 voiceover, visual directions (2D/3D characters, vector layers), and camera flow.
 """
 from __future__ import annotations
-import json
 import uuid
 import time
-from typing import Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from . import llm, motion, roman
+from . import llm, motion, quota
 
 router = APIRouter(prefix="/api/scriptwriter", tags=["script_writer"])
 
@@ -134,8 +132,23 @@ Rules:
         script_json["language"] = b.language
         script_json["style_id"] = b.style_id
         return {"ok": True, "script": script_json}
+    except quota.QuotaPausedError as e:
+        raise HTTPException(429, str(e)) from e
     except Exception as e:
         raise HTTPException(500, f"Script generation failed: {str(e)}")
+
+
+def _norm_camera_move(raw_cam: str) -> str:
+    low = (raw_cam or "").lower()
+    if "out" in low or "wide" in low or "pull" in low:
+        return "zoom_out"
+    if "left" in low:
+        return "pan_left"
+    if "right" in low or "pan" in low:
+        return "pan_right"
+    if "float" in low or "drift" in low or "static" in low:
+        return "float"
+    return "zoom_in"
 
 
 @router.post("/send-to-studio")
@@ -158,21 +171,22 @@ def send_to_motion_studio(b: SendToStudioRequest):
     }
     motion_style = STYLE_MAP.get(b.style_id, b.style_id or "kinetic")
 
-    # Format scenes for motion project compatibility
+    # Never copy internal visual_direction prompts into on-screen 'body' or duplicate kicker into 'stat'!
     formatted_scenes = []
     for s in scenes:
         vis = str(s.get("visual_direction", "")).strip()
+        cam = _norm_camera_move(str(s.get("camera", "zoom_in")))
         formatted_scenes.append({
             "id": s.get("id", 0),
             "dur": float(s.get("dur", 4.0)),
             "kicker": str(s.get("kicker", "")),
             "headline": str(s.get("headline", "")),
             "say": str(s.get("say", "")),
-            "body": vis,
+            "body": str(s.get("body", "")),
             "visual_prompt": vis,
-            "stat": str(s.get("kicker", "")),
-            "camera_move": str(s.get("camera", "zoom_in")),
-            "camera": str(s.get("camera", "zoom_in")),
+            "stat": str(s.get("stat", "")),
+            "camera_move": cam,
+            "camera": cam,
             "sfx": str(s.get("sfx", "whoosh")),
         })
 

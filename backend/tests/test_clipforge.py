@@ -13,7 +13,23 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from fastapi.testclient import TestClient  # noqa: E402
-from app import captions, env_loader, ffutils, main, neon_clipper, skill_router  # noqa: E402
+from app import (  # noqa: E402
+    audio_cleaner,
+    brain,
+    captions,
+    env_loader,
+    ffutils,
+    hooks,
+    llm,
+    main,
+    neon_clipper,
+    quota,
+    reframe,
+    roman,
+    script_writer,
+    skill_router,
+    youtube_publisher,
+)
 
 
 class EnvLoaderTests(unittest.TestCase):
@@ -47,6 +63,8 @@ class SecurityAndPathTests(unittest.TestCase):
     def test_safe_data_path_prevents_escape(self):
         p = ffutils.safe_data_path("/media/motion/abc/final.mp4")
         self.assertTrue(str(p).startswith(str(ffutils.DATA)))
+        pn = ffutils.safe_data_path("/api/neon/media/abc/clips/clip_01.mp4?t=123")
+        self.assertEqual(pn, (ffutils.DATA / "neon_jobs" / "abc" / "clips" / "clip_01.mp4").resolve())
         with self.assertRaises(ValueError):
             ffutils.safe_data_path("/media/../../secret.txt")
 
@@ -125,6 +143,102 @@ class FastAPIRoutesTests(unittest.TestCase):
 
         bad = self.client.post("/api/neon/jobs", data={"url": "--bad-flag"})
         self.assertEqual(bad.status_code, 400)
+
+
+class RegressionFixTests(unittest.TestCase):
+    def test_roman_nfc_nukta_and_loanword_safety(self):
+        # NFC single-codepoint U+095C (ड़) must romanize without leaking Devanagari
+        res = roman.to_roman("बड़ी बात और पड़ेगा")
+        self.assertFalse(roman.has_devanagari(res), f"Leaked Devanagari in: {res}")
+        self.assertIn("badi", res.lower())
+        # Common English words like gem/rest/bat must stay untouched even in Hinglish mode
+        self.assertEqual(roman.clean_hinglish_token("gem"), "gem")
+        self.assertEqual(roman.clean_hinglish_token("rest"), "rest")
+        self.assertEqual(roman.clean_hinglish_token("bat"), "bat")
+
+    def test_captions_time_rollover_and_preset_scaling(self):
+        self.assertEqual(captions._t(59.996), "0:01:00.00")
+        words = [{"w": "Bro", "s": 0.0, "e": 0.4}, {"w": "look", "s": 0.45, "e": 0.9}]
+        ass_hype = captions.build_ass(words, style="hype", layout="gameplay_reference")
+        ass_clean = captions.build_ass(words, style="clean", layout="gameplay_reference")
+        # Proportional scaling keeps hype bigger than clean rather than clamping both to 72
+        self.assertNotEqual(ass_hype, ass_clean)
+
+    def test_neon_clipper_resolution_independent_crop_and_ass_filter(self):
+        expr_tr = neon_clipper._facecam_crop_expr("top-right")
+        self.assertIn("iw*0.24", expr_tr)
+        self.assertNotIn("1460", expr_tr)
+        expr_bc = neon_clipper._facecam_crop_expr("bottom-centre")
+        self.assertIn("iw*0.38", expr_bc)
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "c.ass"
+            self.assertEqual(neon_clipper._ass_filter(p, Path(tmp)), "ass='c.ass':fontsdir=f")
+
+    def test_hooks_top_band_for_blur_and_writable_buffer(self):
+        y = hooks.choose_hook_y(None, 0.0, H=1920, layout="blur")
+        self.assertEqual(y, int(1920 * 0.18))
+        y_low = hooks.choose_hook_y(
+            None, 0.0, H=1280, layout="auto", caption_y_margin=300,
+            reframed_faces=[[0.1, 0.12, 0.9, 0.35]],
+        )
+        self.assertGreater(y_low, int(1280 * 0.35))
+
+    def test_brain_rms_normalization(self):
+        norm = brain._normalize_energy_z([0.1, 0.2, 0.2, 0.2, 0.9, 0.2])
+        self.assertEqual(len(norm), 6)
+        self.assertGreater(norm[4], 1.4)
+
+    def test_llm_json_extracts_beyond_think_and_prose_brackets(self):
+        raw = "<think>Check [1, 2] reasoning {not: valid}</think>\nResult [step 1]:\n{\"title\": \"Test\", \"ok\": true}"
+        parsed = llm._json(raw)
+        self.assertEqual(parsed, {"title": "Test", "ok": True})
+
+    def test_quota_rpm_rounding_and_non_mutating_snapshot(self):
+        # 5 RPM * 0.95 -> round(4.75) == 5 instead of truncating int(4.75) == 4
+        with patch.object(quota, "_load_state", return_value={"day": quota._utc_day(), "models": {}, "totals": {"llm_calls": 0, "est_tokens": 0, "stt_sec": 0.0}}):
+            snap = quota.snapshot()
+            self.assertIn("models", snap)
+            # Check _check_fit allows 1 call on 5-RPM model at 0.95
+            ok, reason = quota._check_fit("gemini-3.5-flash", ratio=0.95, key_id="g1")
+            self.assertTrue(ok, reason)
+
+    def test_skill_router_word_boundaries_and_scriptwriter_camera(self):
+        r1 = skill_router.route_task(skill_router.RouteReq(prompt="Explain coding interview workflow"))
+        self.assertNotEqual(r1["action"].get("tab"), "clipper")
+        self.assertEqual(r1["action"].get("style"), "code_tutorial")
+        r2 = skill_router.route_task(skill_router.RouteReq(prompt="Instagram reel productivity tips"))
+        self.assertNotEqual(r2["recommended_style"], "kalamkari_epic")
+        self.assertEqual(script_writer._norm_camera_move("Dramatic push in"), "zoom_in")
+        self.assertEqual(script_writer._norm_camera_move("pull back reveal"), "zoom_out")
+
+    def test_youtube_oauth_callback_escapes_html_and_isolate_vocals_fallback(self):
+        client = TestClient(main.app)
+        resp = client.get("/api/publish/youtube/callback?error=%3Cscript%3Ealert(1)%3C/script%3E")
+        self.assertEqual(resp.status_code, 200)
+        self.assertNotIn("<script>alert(1)</script>", resp.text)
+        self.assertIn("&lt;script&gt;", resp.text)
+
+        # Real FFmpeg synthetic MP4 -> /api/audio/isolate-vocals without Demucs
+        uid = "unit_test_iso.mp4"
+        src = ffutils.DATA / uid
+        try:
+            import subprocess
+            subprocess.run(
+                [ffutils.FFMPEG, "-y", "-f", "lavfi", "-i", "color=c=blue:s=320x240:d=1",
+                 "-f", "lavfi", "-i", "sine=f=440:d=1", "-c:v", "libx264", "-c:a", "aac", "-shortest", str(src)],
+                check=True, capture_output=True, timeout=30,
+            )
+            with patch.object(audio_cleaner, "HAS_DEMUCS", False):
+                r_iso = client.post("/api/audio/isolate-vocals", json={"media_path": f"/media/{uid}", "remux_video": True})
+            self.assertEqual(r_iso.status_code, 200, r_iso.text)
+            body = r_iso.json()
+            self.assertTrue(body["ok"])
+            self.assertTrue(body["video_url"].endswith("_vocals_only.mp4"))
+        finally:
+            if src.exists():
+                src.unlink(missing_ok=True)
+            for p in audio_cleaner.AUDIO_DIR.glob("unit_test_iso*"):
+                p.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

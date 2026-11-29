@@ -25,7 +25,7 @@ def _detect_faces_norm(src: str, start: float, window: float = 3.5, samples: int
             buf = p.stdout.read(fb)
             if len(buf) < fb:
                 break
-            fr = np.frombuffer(buf, np.uint8).reshape(sh, sw, 3)
+            fr = np.frombuffer(buf, np.uint8).reshape(sh, sw, 3).copy()
             for cx, cy, fw, fh in _detect_faces_bgr(fr):
                 x0 = max(0.0, cx - fw * 0.65)
                 y0 = max(0.0, cy - fh * 1.05)
@@ -54,7 +54,7 @@ def choose_hook_y(
     if layout in ("split", "panel"):
         # Sit cleanly near the top safe margin above top speaker's forehead (never over eyes at 0.14!)
         return int(H * 0.095)
-    if layout == "general":
+    if layout in ("blur", "general"):
         # Cleanly above the 16:9 centered foreground band (which sits around 0.28..0.72)
         return int(H * 0.18)
 
@@ -66,7 +66,7 @@ def choose_hook_y(
     if not faces:
         return int(H * 0.20)
 
-    cap_center = 1.0 - (caption_y_margin / 1920.0)
+    cap_center = 1.0 - (caption_y_margin / max(1.0, float(H)))
     cap_band = (max(0.0, cap_center - 0.09), min(1.0, cap_center + 0.09))
     hook_h = 0.12
 

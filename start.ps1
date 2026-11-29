@@ -30,7 +30,15 @@ $logDir = Join-Path $Root "data\logs"
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 
 if ($Production -or $Share) {
-  if (-not (Test-Path (Join-Path $Root "frontend\dist\index.html")) -or $Production) {
+  $distHtml = Join-Path $Root "frontend\dist\index.html"
+  $needsBuild = $Production -or -not (Test-Path $distHtml)
+  if (-not $needsBuild) {
+    $distTime = (Get-Item $distHtml).LastWriteTimeUtc
+    $newerSrc = Get-ChildItem -Path (Join-Path $Root "frontend\src"), (Join-Path $Root "frontend\public") -Recurse -File -ErrorAction SilentlyContinue |
+      Where-Object { $_.LastWriteTimeUtc -gt $distTime } | Select-Object -First 1
+    if ($newerSrc) { $needsBuild = $true }
+  }
+  if ($needsBuild) {
     Push-Location (Join-Path $Root "frontend")
     try {
       & npm.cmd run build

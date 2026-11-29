@@ -20,7 +20,6 @@ _CONS = {
     "ण": "n", "त": "t", "थ": "th", "द": "d", "ध": "dh", "न": "n", "प": "p",
     "फ": "ph", "ब": "b", "भ": "bh", "म": "m", "य": "y", "र": "r", "ल": "l",
     "व": "v", "श": "sh", "ष": "sh", "स": "s", "ह": "h", "ळ": "l",
-    "क़": "q", "ख़": "kh", "ग़": "gh", "ज़": "z", "फ़": "f", "ड़": "r", "ढ़": "rh", "य़": "y",
 }
 _NUKTA = {"क": "q", "ख": "kh", "ग": "gh", "ज": "z", "फ": "f", "ड": "r", "ढ": "rh", "य": "y"}
 _VIRAMA, _NUKTA_SIGN = "्", "़"
@@ -85,8 +84,6 @@ _WORDS = {
 
 # Phonetic loanword repairs for Whisper / speech-engine Latin-script mishears
 _PHONETIC_LOANWORD_MAP = {
-    "gem": "game",
-    "gems": "games",
     "geming": "gaming",
     "gemer": "gamer",
     "plestesen": "PlayStation",
@@ -142,7 +139,6 @@ _PHONETIC_LOANWORD_MAP = {
     "bileev": "believe",
     "beliv": "believe",
     "svagat": "swagat",
-    "rest": "arrest",
     "erest": "arrest",
     # Common Whisper ASR acoustic phonetic mishears in Hindi / Hinglish
     "chhoram": "chori",
@@ -172,7 +168,6 @@ _PHONETIC_LOANWORD_MAP = {
     "pakhar": "pakad",
     "pakhre": "pakde",
     "problam": "problem",
-    "bat": "but",
     "oke": "okay",
     "staart": "start",
     "cheking": "checking",
@@ -298,8 +293,13 @@ def _korean(run: str) -> str:
 
 
 def _word(w: str) -> str:
-    if w in _WORDS:
-        return _WORDS[w]
+    nfc = unicodedata.normalize("NFC", w)
+    if nfc in _WORDS:
+        return _WORDS[nfc]
+    nfd = unicodedata.normalize("NFD", w)
+    if nfd in _WORDS:
+        return _WORDS[nfd]
+    w = nfd
     units, i = [], 0
     while i < len(w):
         ch = w[i]

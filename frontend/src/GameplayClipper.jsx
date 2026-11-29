@@ -25,16 +25,35 @@ const ACCURACY = {
 function NeonClipCard({ clip, jid, jobOpts, onUpdated, onPublish }) {
   const toast = useToast()
   const [playing, setPlaying] = useState(false)
-  const [showSafe, setShowSafe] = useState(false)
-  const [safePlat, setSafePlat] = useState('all')
+  const [showSafe, setShowSafe] = useState(() => {
+    try { return localStorage.getItem('cf_safezone_on') === '1' } catch { return false }
+  })
+  const [safePlat, setSafePlat] = useState(() => {
+    try { return localStorage.getItem('cf_safezone_plat') || 'all' } catch { return 'all' }
+  })
   const [editOpen, setEditOpen] = useState(false)
   const [reBusy, setReBusy] = useState(false)
-  const [reStyle, setReStyle] = useState(jobOpts?.caption_style || 'timely')
-  const [reLayout, setReLayout] = useState(jobOpts?.layout || 'timely')
-  const [reLang, setReLang] = useState(jobOpts?.caption_lang || 'hinglish')
+  const [reStyle, setReStyle] = useState(clip.caption_style || jobOpts?.caption_style || 'timely')
+  const [reLayout, setReLayout] = useState(clip.layout || jobOpts?.layout || 'timely')
+  const [reLang, setReLang] = useState(clip.caption_lang || jobOpts?.caption_lang || 'hinglish')
+  const [reFacecam, setReFacecam] = useState(clip.facecam_pos || jobOpts?.facecam_pos || 'top-right')
   const [reHook, setReHook] = useState(clip.hook || '')
   const [copied, setCopied] = useState(false)
+  const [enhBusy, setEnhBusy] = useState('')
+  const [cleanPath, setCleanPath] = useState('')
   const vidRef = useRef(null)
+  const copyTimer = useRef(null)
+
+  useEffect(() => () => clearTimeout(copyTimer.current), [])
+  useEffect(() => {
+    if (!editOpen) {
+      setReStyle(clip.caption_style || jobOpts?.caption_style || 'timely')
+      setReLayout(clip.layout || jobOpts?.layout || 'timely')
+      setReLang(clip.caption_lang || jobOpts?.caption_lang || 'hinglish')
+      setReFacecam(clip.facecam_pos || jobOpts?.facecam_pos || 'top-right')
+      setReHook(clip.hook || '')
+    }
+  }, [clip.caption_style, clip.layout, clip.caption_lang, clip.facecam_pos, clip.hook, jobOpts?.caption_style, jobOpts?.layout, jobOpts?.caption_lang, jobOpts?.facecam_pos, editOpen])
 
   const togglePlay = () => {
     if (!vidRef.current) return
@@ -55,7 +74,8 @@ function NeonClipCard({ clip, jid, jobOpts, onUpdated, onPublish }) {
     try {
       await navigator.clipboard.writeText(abs)
       setCopied(true)
-      setTimeout(() => setCopied(false), 1500)
+      clearTimeout(copyTimer.current)
+      copyTimer.current = setTimeout(() => setCopied(false), 1500)
       toast('Clip URL copied', 'ok')
     } catch { toast(abs, 'info') }
   }
@@ -67,16 +87,28 @@ function NeonClipCard({ clip, jid, jobOpts, onUpdated, onPublish }) {
       fd.append('caption_style', reStyle)
       fd.append('layout', reLayout)
       fd.append('caption_lang', reLang)
-      if (reHook.trim()) {
-        fd.append('hook', reHook.trim())
-        fd.append('hook_on', 'true')
-      }
+      fd.append('facecam_pos', reFacecam)
+      fd.append('hook', reHook.trim())
+      fd.append('hook_on', reHook.trim() ? 'true' : 'false')
       await api.neon.rerender(jid, clip.id, fd)
       toast('Re-rendering clip…', 'ok')
       setEditOpen(false)
-      onUpdated && onUpdated()
+      onUpdated && onUpdated(true)
     } catch (e) { toast(e.message, 'error') }
     setReBusy(false)
+  }
+
+  const runAudioPolish = async (mode) => {
+    setEnhBusy(mode)
+    try {
+      const r = mode === 'enhance'
+        ? await api.audio.enhance(clip.file, true)
+        : await api.audio.isolateVocals(clip.file, true)
+      const outUrl = r.video_url || r.audio_url || ''
+      setCleanPath(outUrl)
+      toast(mode === 'enhance' ? 'Studio audio enhanced (-14 LUFS) ready!' : 'Vocals isolated & remuxed!', 'ok')
+    } catch (e) { toast(e.message, 'error') }
+    setEnhBusy('')
   }
 
   const scorePct = clip.score ? Math.round(clip.score > 1 ? clip.score : clip.score * 100) : 0
@@ -99,10 +131,13 @@ function NeonClipCard({ clip, jid, jobOpts, onUpdated, onPublish }) {
       >
         <video
           ref={vidRef}
-          src={mediaUrl(clip.file)}
+          src={mediaUrl(cleanPath || clip.file)}
           poster={clip.poster ? mediaUrl(clip.poster) : undefined}
           style={{ width: '100%', height: '100%', objectFit: 'cover' }}
           onEnded={() => setPlaying(false)}
+          onPause={() => setPlaying(false)}
+          onPlay={() => setPlaying(true)}
+          controls={playing}
           playsInline
           preload="metadata"
         />
@@ -142,22 +177,38 @@ function NeonClipCard({ clip, jid, jobOpts, onUpdated, onPublish }) {
           <button className={'btn sm ' + (clip.approved ? 'ok' : 'ghost')} style={{ flex: 1, fontSize: 11.5 }} onClick={toggleApprove}>
             {clip.approved ? '✓ Approved' : '✓ Approve'}
           </button>
-          <button className={'btn sm ' + (showSafe ? 'ok' : 'ghost')} style={{ fontSize: 11.5 }} onClick={() => setShowSafe(s => !s)} title="Toggle TikTok/Reels/Shorts safe-zone guide">
+          <button
+            className={'btn sm ' + (showSafe ? 'ok' : 'ghost')}
+            style={{ fontSize: 11.5 }}
+            aria-label="Toggle TikTok Reels Shorts safe zone guides"
+            onClick={() => setShowSafe(s => { const n = !s; try { localStorage.setItem('cf_safezone_on', n ? '1' : '0') } catch {}; return n })}
+            title="Toggle TikTok/Reels/Shorts safe-zone guide"
+          >
             🛡
           </button>
-          <button className={'btn sm ghost ' + (copied ? 'copied' : '')} style={{ fontSize: 11.5 }} onClick={copyLink} title="Copy direct MP4 URL">
+          <button
+            className={'btn sm ghost ' + (copied ? 'copied' : '')}
+            style={{ fontSize: 11.5 }}
+            aria-label="Copy clip video URL"
+            onClick={copyLink}
+            title="Copy direct MP4 URL"
+          >
             🔗
           </button>
         </div>
 
+        {showSafe && (
+          <SafeZoneToggle platform={safePlat} setPlatform={setSafePlat} show={showSafe} setShow={setShowSafe} />
+        )}
+
         <div className="row tight" style={{ gap: 5 }}>
-          <a className="btn ghost sm" style={{ flex: 1, fontSize: 11.5 }} href={downloadUrl(clip.file, `clip_${clip.id}.mp4`)}>
+          <a className="btn ghost sm" style={{ flex: 1, fontSize: 11.5 }} href={downloadUrl(cleanPath || clip.file, `clip_${clip.id}.mp4`)}>
             ⬇ MP4
           </a>
           <button className="btn ghost sm" style={{ fontSize: 11.5 }} onClick={() => setEditOpen(o => !o)}>
             🎨 Style
           </button>
-          <button className="btn ok sm" style={{ flex: 1, fontSize: 11.5 }} onClick={() => onPublish(clip)}>
+          <button className="btn ok sm" style={{ flex: 1, fontSize: 11.5 }} onClick={() => onPublish({ ...clip, file: cleanPath || clip.file })}>
             ▶ Shorts
           </button>
         </div>
@@ -173,10 +224,24 @@ function NeonClipCard({ clip, jid, jobOpts, onUpdated, onPublish }) {
             <select value={reLang} onChange={e => setReLang(e.target.value)} style={{ fontSize: 11.5, padding: '5px 7px' }}>
               {Object.entries(LANGS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </select>
-            <input value={reHook} onChange={e => setReHook(e.target.value)} placeholder="Optional hook banner text…" style={{ fontSize: 11.5, padding: '5px 7px' }} />
+            <select value={reFacecam} onChange={e => setReFacecam(e.target.value)} style={{ fontSize: 11.5, padding: '5px 7px' }}>
+              {Object.entries(FACECAM_POSITIONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </select>
+            <input value={reHook} onChange={e => setReHook(e.target.value)} placeholder="Hook banner text (blank removes)" style={{ fontSize: 11.5, padding: '5px 7px' }} />
             <button className="btn sm" disabled={reBusy} onClick={triggerRerender}>
               {reBusy ? <><Spinner /> Queuing…</> : 'Apply & Re-render'}
             </button>
+            <div className="row tight" style={{ gap: 4 }}>
+              <button className="btn ghost sm" style={{ flex: 1, fontSize: 11 }} disabled={!!enhBusy} onClick={() => runAudioPolish('enhance')}>
+                {enhBusy === 'enhance' ? <Spinner /> : '🎙 Denoise'}
+              </button>
+              <button className="btn ghost sm" style={{ flex: 1, fontSize: 11 }} disabled={!!enhBusy} onClick={() => runAudioPolish('isolate')}>
+                {enhBusy === 'isolate' ? <Spinner /> : '🎵 Isolate'}
+              </button>
+              {cleanPath && (
+                <button className="btn ghost sm" style={{ fontSize: 11 }} onClick={() => setCleanPath('')}>Orig</button>
+              )}
+            </div>
           </div>
         )}
       </div>
@@ -206,7 +271,10 @@ function NeonJobRow({ job, onOpen, onDelete }) {
   return (
     <div
       className="card job"
+      role="button"
+      tabIndex={0}
       onClick={() => onOpen(job.id)}
+      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(job.id) } }}
       style={{ cursor: 'pointer', display: 'flex', gap: 12, alignItems: 'center', padding: '12px 14px' }}
     >
       <div style={{
@@ -240,6 +308,7 @@ function NeonJobRow({ job, onOpen, onDelete }) {
       <button
         className="btn ghost sm"
         style={{ flex: 'none', color: 'var(--red)' }}
+        aria-label="Delete clip job"
         disabled={delBusy}
         onClick={handleDelete}
       >
@@ -255,6 +324,7 @@ function NeonJobDetail({ jobId, onBack }) {
   const toast = useToast()
   const [job, setJob] = useState(null)
   const [logs, setLogs] = useState([])
+  const [sseKey, setSseKey] = useState(0)
   const [publishClip, setPublishClip] = useState(null)
   const [seo, setSeo] = useState(null)
   const [seoBusy, setSeoBusy] = useState(false)
@@ -262,31 +332,38 @@ function NeonJobDetail({ jobId, onBack }) {
   const [thumbBusy, setThumbBusy] = useState(false)
   const logRef = useRef(null)
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (restartSse = false) => {
     try {
       const j = await api.neon.job(jobId)
       setJob(j)
-      if (!thumb.clip && j.clips?.[0]?.id) {
-        setThumb(p => ({ ...p, clip: j.clips[0].id }))
+      if (j.clips?.[0]?.id) {
+        setThumb(p => p.clip ? p : { ...p, clip: j.clips[0].id })
       }
+      if (restartSse) setSseKey(k => k + 1)
     } catch (err) {
       toast(err.message, 'error')
     }
   }, [jobId])
 
+  const hasActive = !job || !['done', 'error'].includes(job.status) || Boolean(job.clips?.some(c => c.status === 'running'))
+
   useEffect(() => {
     load()
+  }, [jobId, load])
+
+  useEffect(() => {
+    if (!hasActive) return
     const base = getApiBase()
     const es = new EventSource(`${base}/api/neon/jobs/${jobId}/events`)
     es.onmessage = (e) => {
       if (!e.data) return
       try {
         const msg = JSON.parse(e.data)
-        if (msg.type === 'log' && msg.msg) setLogs(l => [...l, msg.msg])
+        if (msg.type === 'log' && msg.msg) setLogs(l => (l[l.length - 1] === msg.msg ? l : [...l.slice(-250), msg.msg]))
         else if (msg.type === 'progress') load()
         else if (msg.type === 'done') { es.close(); load() }
       } catch {
-        if (e.data.trim()) setLogs(l => [...l, e.data])
+        if (e.data.trim()) setLogs(l => [...l.slice(-250), e.data])
       }
     }
     es.addEventListener('end', () => { es.close(); load() })
@@ -294,7 +371,7 @@ function NeonJobDetail({ jobId, onBack }) {
 
     const timer = setInterval(load, 4000)
     return () => { clearInterval(timer); es.close() }
-  }, [jobId, load])
+  }, [jobId, hasActive, sseKey, load])
 
   useEffect(() => {
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight
@@ -305,7 +382,7 @@ function NeonJobDetail({ jobId, onBack }) {
       setLogs([])
       await api.neon.retry(jobId)
       toast('Retrying job…', 'ok')
-      load()
+      load(true)
     } catch (e) { toast(e.message, 'error') }
   }
 
@@ -475,7 +552,7 @@ function NeonJobDetail({ jobId, onBack }) {
 
 // ─── New Clip Job Form ────────────────────────────────────────────────────────
 
-function NeonNewJob({ onCreated, initialUrl = '' }) {
+function NeonNewJob({ onCreated, initialUrl = '', clearInitial = null }) {
   const toast = useToast()
   const fileRef = useRef(null)
   const [url, setUrl] = useState(initialUrl)
@@ -498,16 +575,26 @@ function NeonNewJob({ onCreated, initialUrl = '' }) {
   })
 
   useEffect(() => {
-    if (initialUrl) setUrl(initialUrl)
-  }, [initialUrl])
+    if (initialUrl) {
+      setUrl(initialUrl)
+      clearInitial && clearInitial()
+    }
+  }, [initialUrl, clearInitial])
 
-  const set = (k, v) => setOpts(p => ({ ...p, [k]: v }))
+  const set = (k, v) => setOpts(p => {
+    const next = { ...p, [k]: v }
+    if (k === 'min_s' && next.max_s < v) next.max_s = Math.min(90, v)
+    if (k === 'max_s' && next.min_s > v) next.min_s = Math.max(10, v)
+    return next
+  })
 
   const handleDrop = (e) => {
     e.preventDefault()
     setDragging(false)
     const f = e.dataTransfer.files[0]
-    if (f && f.type.startsWith('video/')) { setFile(f); setUrl('') }
+    const isVid = f && (f.type.startsWith('video/') || /\.(mp4|mov|mkv|webm|avi|m4v)$/i.test(f.name || ''))
+    if (isVid) { setFile(f); setUrl('') }
+    else if (f) toast('Please drop a valid video file (.mp4, .mov, .mkv, .webm)', 'error')
   }
 
   const go = async () => {
@@ -836,7 +923,7 @@ export default function GameplayClipper({ initialSub = 'new', initialJobId = nul
         </button>
       </div>
 
-      {sub === 'new' && <NeonNewJob onCreated={handleCreated} initialUrl={initialUrl} />}
+      {sub === 'new' && <NeonNewJob onCreated={handleCreated} initialUrl={initialUrl} clearInitial={clearInitial} />}
 
       {sub === 'clips' && !openJob && (
         <>

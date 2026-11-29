@@ -121,7 +121,10 @@ def _call_gemini_model(
         return resp.text or ""
     except Exception as e:
         s = str(e)
-        if any(x in s for x in ("API_KEY_INVALID", "PERMISSION_DENIED", "API key not valid", "Gemini blocked")):
+        if any(x in s for x in ("API_KEY_INVALID", "PERMISSION_DENIED", "API key not valid")):
+            quota.mark_cooldown(model, 3600, "invalid API key", key_id=key_id)
+            raise RuntimeError(s[:220]) from e
+        if "Gemini blocked" in s:
             raise RuntimeError(s[:220]) from e
         if "404" in s or "NOT_FOUND" in s:
             quota.mark_cooldown(model, 3600 * 12, "404 unavailable", key_id=key_id)
@@ -165,6 +168,8 @@ def _ask_openai_compat(
             try:
                 r = httpx.post(url, timeout=120, headers=headers, json={"model": model, "messages": messages, **extra})
                 if r.status_code in (401, 403):
+                    if track_quota:
+                        quota.mark_cooldown(model, 3600, f"HTTP {r.status_code} invalid key", key_id=key_id)
                     raise RuntimeError(f"API key rejected ({r.status_code}) for {model}")
                 if r.status_code == 404:
                     if track_quota:
@@ -281,14 +286,20 @@ def _ask(prompt: str, json_mode: bool = True, fast: bool = False, expect_list: b
     or_res = _try_omniroute_chat(prompt, json_mode=json_mode, expect_list=expect_list)
     if or_res is not None:
         return or_res
-    base = (os.getenv("LLM_BASE_URL") or "").strip()
-    if base:
-        model = (os.getenv("LLM_MODEL") or "qwen/qwen3.8-27b").strip()
-        return _ask_openai_compat(base, os.getenv("LLM_API_KEY") or _groq_key() or "x", model, prompt, json_mode=json_mode, expect_list=expect_list)
 
-    eff_tier = tier or ("bulk" if fast else "flagship")
     g_keys = quota.get_provider_keys("gemini")
     q_keys = quota.get_provider_keys("groq")
+    base = (os.getenv("LLM_BASE_URL") or "").strip()
+    if base:
+        model = (os.getenv("LLM_MODEL") or "qwen2.5:7b").strip()
+        try:
+            return _ask_openai_compat(base, os.getenv("LLM_API_KEY") or _groq_key() or "x", model, prompt, json_mode=json_mode, expect_list=expect_list)
+        except Exception as e:
+            if not (g_keys or q_keys):
+                raise
+            log.warning("Custom LLM_BASE_URL skipped (%s); falling back to Gemini/Groq", str(e)[:120])
+
+    eff_tier = tier or ("bulk" if fast else "flagship")
     est = _est_tokens(prompt)
 
     pref_primary = (os.getenv("LLM_MODEL") or DEFAULT_GEMINI_MODEL).strip()
@@ -355,7 +366,10 @@ def _ask(prompt: str, json_mode: bool = True, fast: bool = False, expect_list: b
     if extra is not None:
         return extra
 
+    has_free_overflow = any((os.getenv(k) or "").strip() for k, _, _, _ in FREE_CLOUD_PROVIDERS)
     if not g_keys and not q_keys:
+        if has_free_overflow:
+            raise RuntimeError(f"Configured overflow LLM providers failed ({last_err or 'no response'}). Check your API keys or rate limits.")
         raise RuntimeError("No Gemini or Groq API key set. Open Settings and add a free key (aistudio.google.com or console.groq.com).")
 
     # All configured free keys/models hit 95% hard-stop or cooldown -> raise QuotaPausedError so job pauses & preserves local checkpoint!
@@ -410,7 +424,14 @@ def see_images(prompt: str, images: list[bytes], json_mode: bool = True) -> str:
                     bad_g_keys.add(kid)
                 elif "Gemini blocked" in s:
                     raise
-        raise RuntimeError(f"Vision models at free-tier limit/busy: {last_err}")
+        if last_err is not None:
+            eta = quota.next_reset_seconds("gemini", ["flagship", "bulk"])
+            raise quota.QuotaPausedError(
+                f"Vision models hit free-tier cap (resets in ~{max(1, (eta + 59) // 60)} min): {str(last_err)[:140]}",
+                reset_in_sec=eta,
+                provider="gemini_vision",
+            )
+        raise RuntimeError("Vision models at free-tier limit/busy")
 
     base = (os.getenv("LLM_BASE_URL") or "").strip()
     if base:
@@ -429,21 +450,24 @@ def see_images(prompt: str, images: list[bytes], json_mode: bool = True) -> str:
     raise RuntimeError("Vision requires GEMINI_API_KEY")
 
 
-def _extract_balanced(text: str) -> str | None:
-    """Scan for the EARLIEST balanced JSON object or array in text (object-safe)."""
-    candidates = []
-    for start_ch, end_ch in (("{", "}"), ("[", "]")):
-        idx = text.find(start_ch)
-        if idx != -1:
-            candidates.append((idx, start_ch, end_ch))
-    candidates.sort(key=lambda x: x[0])
+def _extract_all_balanced(text: str) -> list[str]:
+    """Scan for balanced JSON objects/arrays in text cleanly (handling reasoning <think> blocks & prose brackets)."""
+    cleaned = re.sub(r"<think>[\s\S]*?</think>", " ", text or "", flags=re.I)
+    starts = []
+    for i, ch in enumerate(cleaned):
+        if ch in "{[":
+            starts.append((i, ch, "}" if ch == "{" else "]"))
 
-    for idx, start_ch, end_ch in candidates:
+    found: list[str] = []
+    skip_until = -1
+    for idx, start_ch, end_ch in starts:
+        if idx < skip_until:
+            continue
         depth = 0
         in_str = False
         esc = False
-        for i in range(idx, len(text)):
-            ch = text[i]
+        for i in range(idx, len(cleaned)):
+            ch = cleaned[i]
             if in_str:
                 if esc:
                     esc = False
@@ -459,13 +483,20 @@ def _extract_balanced(text: str) -> str | None:
                 elif ch == end_ch:
                     depth -= 1
                     if depth == 0:
-                        return text[idx : i + 1]
-    return None
+                        snip = cleaned[idx : i + 1]
+                        if (start_ch == "[" and re.fullmatch(r"\[\s*\d+(?:\s*,\s*\d+)*\s*\]", snip)):
+                            break
+                        found.append(snip)
+                        skip_until = i + 1
+                        break
+    return found
 
 
 def _json(text: str, expect_list: bool = False):
-    t = re.sub(r"^```(?:json)?\s*|\s*```$", "", (text or "").strip(), flags=re.M).strip()
-    for candidate in (t, _extract_balanced(t)):
+    t = re.sub(r"<think>[\s\S]*?</think>", " ", (text or "").strip(), flags=re.I)
+    t = re.sub(r"^```(?:json)?\s*|\s*```$", "", t.strip(), flags=re.M).strip()
+    candidates = [t] + _extract_all_balanced(t)
+    for candidate in candidates:
         if not candidate:
             continue
         try:
@@ -562,7 +593,7 @@ def translate_checked(sentences: list[str], target: str = "English") -> tuple[li
             f"Keep EXACTLY {len(ch)} items, one per input line, never merge or split. "
             "Return ONLY a JSON list of strings.\nLines: " + json.dumps(ch, ensure_ascii=False)
         ),
-        fallback_fn=roman.to_roman,
+        fallback_fn=lambda x: x,
         tier="bulk",
     )
 

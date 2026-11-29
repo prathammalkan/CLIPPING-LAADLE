@@ -3,9 +3,12 @@ import { useState } from 'react'
 export function SafeZoneOverlay({ platform = 'all', show = true }) {
   if (!show || platform === 'off') return null
 
-  const isTiktok = platform === 'all' || platform === 'tiktok'
-  const isReels = platform === 'all' || platform === 'reels'
-  const isShorts = platform === 'all' || platform === 'shorts'
+  const dims = {
+    all: { top: '12.5%', right: '19%', left: '4%', bottom: '22%', label: 'COMBINED SAFE ZONE', footer: '@creator · Caption & CTA Stack' },
+    tiktok: { top: '12%', right: '19%', left: '4%', bottom: '22%', label: 'TIKTOK 9:16', footer: '@creator · Sound & For You UI' },
+    reels: { top: '11%', right: '16%', left: '4%', bottom: '20%', label: 'INSTAGRAM REELS', footer: '@creator · Reels Audio & Captions' },
+    shorts: { top: '10%', right: '17%', left: '4%', bottom: '18%', label: 'YOUTUBE SHORTS', footer: '@channel · Subscribe & Title Bar' },
+  }[platform] || { top: '12.5%', right: '19%', left: '4%', bottom: '22%', label: String(platform).toUpperCase(), footer: '@creator · Reserved UI' }
 
   return (
     <div
@@ -28,7 +31,7 @@ export function SafeZoneOverlay({ platform = 'all', show = true }) {
       {/* Top Unsafe Header Zone */}
       <div
         style={{
-          height: '11.5%',
+          height: dims.top,
           background: 'rgba(239, 68, 68, 0.16)',
           borderBottom: '2px dashed rgba(239, 68, 68, 0.85)',
           padding: '6px 12px',
@@ -41,9 +44,9 @@ export function SafeZoneOverlay({ platform = 'all', show = true }) {
           textShadow: '0 1px 3px rgba(0,0,0,0.8)',
         }}
       >
-        <span>⚠ Top UI Zone (Notch / Search / Tabs)</span>
+        <span>Top UI Zone (Notch / Search / Tabs)</span>
         <span className="pill" style={{ background: 'rgba(0,0,0,0.6)', color: '#fff', fontSize: 10 }}>
-          {platform.toUpperCase()}
+          {dims.label}
         </span>
       </div>
 
@@ -52,7 +55,7 @@ export function SafeZoneOverlay({ platform = 'all', show = true }) {
         {/* Left Safe Guide */}
         <div
           style={{
-            width: '4%',
+            width: dims.left,
             borderRight: '1px dotted rgba(34, 197, 94, 0.4)',
           }}
         />
@@ -83,14 +86,14 @@ export function SafeZoneOverlay({ platform = 'all', show = true }) {
               borderRadius: 4,
             }}
           >
-            ✓ Approximate content guides
+            Safe Center ({dims.label})
           </div>
         </div>
 
         {/* Right Sidebar Unsafe UI Zone (Buttons) */}
         <div
           style={{
-            width: '18%',
+            width: dims.right,
             background: 'rgba(239, 68, 68, 0.16)',
             borderLeft: '2px dashed rgba(239, 68, 68, 0.85)',
             display: 'flex',
@@ -126,7 +129,7 @@ export function SafeZoneOverlay({ platform = 'all', show = true }) {
       {/* Bottom Unsafe Caption / Description Zone */}
       <div
         style={{
-          height: '19.5%',
+          height: dims.bottom,
           background: 'rgba(239, 68, 68, 0.18)',
           borderTop: '2px dashed rgba(239, 68, 68, 0.85)',
           padding: '8px 12px',
@@ -137,12 +140,12 @@ export function SafeZoneOverlay({ platform = 'all', show = true }) {
           textShadow: '0 1px 3px rgba(0,0,0,0.8)',
         }}
       >
-        <div style={{ fontSize: 11, fontWeight: 700 }}>@creator · #Shorts</div>
+        <div style={{ fontSize: 11, fontWeight: 700 }}>{dims.footer}</div>
         <div style={{ fontSize: 9.5, opacity: 0.85, marginTop: 2 }}>
-          ⚠ Reserved platform title, description, and soundbar zone (Captions clamped safely above this line)
+          Reserved bottom overlay ({dims.bottom}) — captions sit safely above this line
         </div>
         <div style={{ fontSize: 9.5, marginTop: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
-          <span>♪ Original Sound - Trending Audio</span>
+          <span>Original Sound - Trending Audio</span>
         </div>
       </div>
     </div>

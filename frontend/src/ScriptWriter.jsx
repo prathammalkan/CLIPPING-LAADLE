@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { api } from './api.js'
 import { Field, Spinner, useToast } from './ui.jsx'
 
-const STYLES = [
+const DEFAULT_STYLES = [
   {
     id: 'story_mythology',
     name: 'Mythological & Historical Story',
@@ -29,9 +29,10 @@ const STYLES = [
   },
 ]
 
-export default function ScriptWriter({ onOpenInMotion }) {
+export default function ScriptWriter({ onOpenInMotion, initialPrompt = '' }) {
   const toast = useToast()
-  const [topic, setTopic] = useState('')
+  const [styles, setStyles] = useState(DEFAULT_STYLES)
+  const [topic, setTopic] = useState(initialPrompt)
   const [duration, setDuration] = useState(45)
   const [language, setLanguage] = useState('hindi')
   const [tone, setTone] = useState('dramatic')
@@ -40,6 +41,16 @@ export default function ScriptWriter({ onOpenInMotion }) {
   const [busy, setBusy] = useState(false)
   const [sending, setSending] = useState(false)
   const [scriptResult, setScriptResult] = useState(null)
+
+  useEffect(() => {
+    if (initialPrompt && !topic) setTopic(initialPrompt)
+  }, [initialPrompt])
+
+  useEffect(() => {
+    api.scriptwriter.templates().then((r) => {
+      if (r?.templates?.length) setStyles(r.templates)
+    }).catch(() => {})
+  }, [])
 
   const handleGenerate = async () => {
     if (!topic.trim()) {
@@ -103,7 +114,7 @@ export default function ScriptWriter({ onOpenInMotion }) {
             <h1 style={{ margin: 0, fontSize: 24, fontWeight: 800 }}>AI Motion Script Writer</h1>
             <p className="sub" style={{ margin: '4px 0 0', fontSize: 13.5 }}>
               Generates structured, scene-by-scene visual breakdowns designed specifically for Motion Reel Studio.
-              Uses dynamic multi-key rotation (3 Gemini + 3 Groq keys).
+              Uses automatic multi-key rotation and Gemini/Groq failover.
             </p>
           </div>
           <span className="pill ok">Structured Scene Engine</span>
@@ -171,7 +182,7 @@ export default function ScriptWriter({ onOpenInMotion }) {
       <div className="card">
         <h2 style={{ marginBottom: 12 }}>2. Visual Style (Reference Match)</h2>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 10 }}>
-          {STYLES.map(s => (
+          {styles.map(s => (
             <button
               key={s.id}
               type="button"
@@ -188,9 +199,9 @@ export default function ScriptWriter({ onOpenInMotion }) {
               }}
               onClick={() => setStyleId(s.id)}
             >
-              <div style={{ fontSize: 24 }}>{s.icon}</div>
+              <div style={{ fontSize: 24 }}>{s.icon || '✨'}</div>
               <div style={{ fontWeight: 700, fontSize: 13 }}>{s.name}</div>
-              <div style={{ fontSize: 11, color: 'var(--dim)', lineHeight: 1.3 }}>{s.desc}</div>
+              <div style={{ fontSize: 11, color: 'var(--dim)', lineHeight: 1.3 }}>{s.desc || s.style_hint || ''}</div>
             </button>
           ))}
         </div>
@@ -220,19 +231,10 @@ export default function ScriptWriter({ onOpenInMotion }) {
             {(scriptResult.scenes || []).map((s, idx) => (
               <div
                 key={idx}
-                style={{
-                  background: 'var(--panel3)',
-                  border: '1px solid var(--line)',
-                  borderRadius: 10,
-                  padding: '12px 16px',
-                  display: 'grid',
-                  gridTemplateColumns: '80px 1fr 1fr',
-                  gap: 14,
-                  alignItems: 'start',
-                }}
+                className="sw-scene-row"
               >
                 <div>
-                  <span className="pill" style={{ fontWeight: 700 }}>Scene {s.id + 1}</span>
+                  <span className="pill" style={{ fontWeight: 700 }}>Scene {(s.id ?? idx) + 1}</span>
                   <div style={{ fontSize: 12, color: 'var(--dim)', marginTop: 4 }}>{s.dur}s</div>
                   {s.camera && <div style={{ fontSize: 11, color: 'var(--accent)', marginTop: 2 }}>📷 {s.camera}</div>}
                   {s.sfx && <div style={{ fontSize: 11, color: 'var(--amber)', marginTop: 2 }}>🔊 {s.sfx}</div>}

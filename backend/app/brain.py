@@ -39,7 +39,7 @@ def _clean_post_text(text: str) -> str:
 
 
 def clean_stutters(words: list[dict]) -> list[dict]:
-    """Clean Whisper stutter hallucinations ('कोई कोई कोई कोई' -> 'कोई') and phantom tokens before segmentation."""
+    """Collapse 3+ consecutive identical words (Whisper loop hallucination) while keeping intentional double emphasis."""
     if not words:
         return []
     out: list[dict] = []
@@ -252,10 +252,24 @@ def _overlaps(a: dict, b: dict, ratio: float = 0.25) -> bool:
     return (ov / shorter) >= ratio
 
 
+def _normalize_energy_z(energy: list[float]) -> list[float]:
+    """Convert non-negative raw PCM RMS values into per-second Z-scores unless already Z-scored."""
+    if not energy:
+        return []
+    arr = np.asarray(energy, dtype=np.float32)
+    if float(np.min(arr)) < 0.0 or float(np.ptp(arr)) < 1e-9:
+        return energy
+    db = 20.0 * np.log10(np.maximum(arr, 1e-6))
+    med = float(np.median(db))
+    std = float(np.std(db)) + 1e-6
+    return ((db - med) / std).tolist()
+
+
 def fallback_by_loudness(sents: list[dict], energy: list[float], n: int, min_s: float, max_s: float) -> list[dict]:
     """Explicitly-flagged loudness fallback (ONLY used when opted-in — never silently pretends to be AI hooks!)."""
     if not sents:
         return []
+    energy = _normalize_energy_z(energy)
     scored = []
     for idx, s in enumerate(sents):
         zs = [energy[t] for t in range(int(s["s"]), min(int(s["e"]) + 1, len(energy)))] if energy else [0.0]
@@ -306,6 +320,7 @@ def pick(
     """Global-context viral hook mining + gap-safe windowing + anti-filler trim + Cold-Open teaser + strict duration enforcement."""
     if not sents:
         return []
+    energy = _normalize_energy_z(energy)
     target_n = int(n) if n else max(3, min(12, int(dur_total / 150) + 2))
     by = {s["i"]: s for s in sents}
 

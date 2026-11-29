@@ -158,6 +158,7 @@ code {
   padding: 28px 36px 90px;
   max-width: 1220px;
   width: 100%;
+  min-width: 0;
   margin: 0 auto;
 }
 
@@ -203,7 +204,7 @@ code {
     right: 0;
     height: auto;
     flex-direction: row;
-    padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+    padding: 6px calc(6px + env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) calc(6px + env(safe-area-inset-left));
     border-right: 0;
     border-top: 1px solid var(--line);
     z-index: 30;
@@ -212,8 +213,13 @@ code {
     backdrop-filter: blur(12px);
   }
   .side .logo, .side .pill-row { display: none; }
-  .side button { flex-direction: column; gap: 2px; font-size: 11px; padding: 6px 10px; }
-  .main { padding: 18px 14px 96px; }
+  .side button { flex-direction: column; gap: 2px; font-size: 11px; padding: 6px 8px; flex: 1; text-align: center; align-items: center; }
+  .main { padding: 18px 14px calc(96px + env(safe-area-inset-bottom)); }
+  input, select, textarea { font-size: 16px; }
+  .jobs { grid-template-columns: 1fr; }
+  .scene { grid-template-columns: 30px 1fr; }
+  .scene > div:last-child { grid-column: 1 / -1; display: flex; gap: 10px; align-items: flex-end; }
+  .sw-scene-row { grid-template-columns: 1fr; }
 }
 
 /* ---- Cards & Typography ---- */
@@ -362,6 +368,17 @@ input[type=range] { padding: 4px 0; background: transparent; border: 0; accent-c
   border: 1px solid var(--line2);
 }
 .btn.ghost:hover:not(:disabled) { background: var(--panel3); }
+.btn.ghost.on { background: var(--amber-soft); border-color: var(--amber); color: var(--ink); }
+.sw-scene-row {
+  background: var(--panel3);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 16px;
+  display: grid;
+  grid-template-columns: 80px 1fr 1fr;
+  gap: 14px;
+  align-items: start;
+}
 .btn.sm { padding: 6px 12px; font-size: 13px; border-radius: 8px; }
 .btn.ok { background: var(--ok); color: #05220e; }
 .btn.bad { background: transparent; border: 1px solid var(--red); color: var(--red); }
@@ -631,7 +648,7 @@ video.out { width: 100%; max-width: 340px; aspect-ratio: 9/16; background: #000;
 ::-webkit-scrollbar-thumb:hover { background: var(--muted); }
 
 /* ---- Tooltip ---- */
-[title]:not([title=""]) { cursor: help; }
+span[title]:not([title=""]), div[title]:not([title=""]), abbr[title]:not([title=""]) { cursor: help; }
 
 /* ---- Copy-to-Clipboard Feedback ---- */
 .copied { position: relative; }

@@ -377,7 +377,7 @@ def analyze(
         info["layout"] = "general"
         return info
 
-    if layout in ("gameplay", "gameplay_reference") or hint_cat == "gameplay":
+    if layout in ("gameplay", "gameplay_reference", "gameplay_pip") or hint_cat == "gameplay":
         fc = None
         # A calibrated source webcam box can be supplied by the calling workflow.
         box = (video_hint or {}).get("facecam")
@@ -628,6 +628,7 @@ def graph(info: dict, cmd_path: Path, cmd_rel_name: str, W: int = 1080, H: int =
         if cw >= vw or not info.get("track"):
             L = "general"
         else:
+            ev_h = even(vh)
             pts = info["track"]
             xs = [int(clamp(x - cw / 2.0, 0, vw - cw)) for _, x in pts]
             lines = []
@@ -637,7 +638,7 @@ def graph(info: dict, cmd_path: Path, cmd_rel_name: str, W: int = 1080, H: int =
                     lines.append(f"{t:.3f} crop@c x {x};\n")
                     prev_x = x
             cmd_path.write_text("".join(lines) or f"0.000 crop@c x {xs[0]};\n", encoding="utf-8")
-            return f"[0:v]fps=30,sendcmd=f={cmd_rel_name},crop@c={cw}:{vh}:{xs[0]}:0,scale={W}:{H}:flags=bicubic,setsar=1[v]", 0
+            return f"[0:v]fps=30,sendcmd=f={cmd_rel_name},crop@c={cw}:{ev_h}:{xs[0]}:0,scale={W}:{H}:flags=bicubic,setsar=1[v]", 0
 
     if L == "split" and "left" in info:
         # Cap each speaker's crop width to <= vw//2 so the two stacked halves NEVER overlap 42% horizontally!
@@ -686,7 +687,7 @@ def graph(info: dict, cmd_path: Path, cmd_rel_name: str, W: int = 1080, H: int =
             f"[0:v]split=3[bg0][game0][cam0];"
             f"[bg0]scale={bw}:{bh}:force_original_aspect_ratio=increase,crop={bw}:{bh},"
             f"boxblur=15:4,scale={W}:{H},eq=brightness=-0.08:saturation=1.1,setsar=1[bg];"
-            f"[game0]crop=ih*3/4:ih:(iw-ow)/2:0,scale={W}:{game_h},setsar=1[game];"
+            f"[game0]crop='min(iw,ih*3/4)':ih:(iw-ow)/2:0,scale={W}:{game_h},setsar=1[game];"
             f"[cam0]crop={fw}:{fh}:{fx}:{fy},scale={cam_w}:{top_h}:force_original_aspect_ratio=increase,crop={cam_w}:{top_h},setsar=1[cam];"
             f"[bg][game]overlay=0:{top_h}[withgame];"
             f"[withgame][cam]overlay={cam_x}:0[v]"

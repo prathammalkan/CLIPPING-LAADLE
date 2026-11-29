@@ -5,14 +5,12 @@ Integrates:
 3. Direct remuxing back into video files with GPU/CPU stream copy.
 """
 from __future__ import annotations
-import json
-import os
 import shutil
 import subprocess
-import tempfile
+import sys
+import uuid
 from pathlib import Path
-from typing import Optional
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from . import ffutils
 
@@ -50,7 +48,7 @@ def studio_denoise_audio(input_media: Path, output_audio: Path) -> Path:
     4. equalizer=f=120:width_type=o:w=1.2:g=2.5: Radio broadcast vocal warmth
     5. equalizer=f=3000:width_type=o:w=1.5:g=3.0: Speech consonant clarity & presence
     6. acompressor=threshold=-18dB:ratio=3:attack=15:release=120: Dynamic range leveling
-    7. speechnorm=e=4:r=0.0005:l=1: Speech-adaptive volume normalization
+    7. loudnorm=I=-14:TP=-1.0:LRA=11,aresample=48000: Broadcast loudness normalization
     """
     output_audio.parent.mkdir(parents=True, exist_ok=True)
     filters = [
@@ -60,23 +58,24 @@ def studio_denoise_audio(input_media: Path, output_audio: Path) -> Path:
         "equalizer=f=120:width_type=o:w=1.2:g=2.5",
         "equalizer=f=3000:width_type=o:w=1.5:g=3.0",
         "acompressor=threshold=-18dB:ratio=3:attack=15:release=120",
-        "speechnorm=e=4:r=0.0005:l=1",
+        "loudnorm=I=-14:TP=-1.0:LRA=11",
+        "aresample=48000",
     ]
     filter_str = ",".join(filters)
 
     cmd = [
-        "ffmpeg",
+        ffutils.FFMPEG,
         "-y",
         "-i", str(input_media),
         "-vn",
         "-af", filter_str,
-        "-ar", "44100",
+        "-ar", "48000",
         "-ac", "2",
         "-c:a", "aac",
         "-b:a", "192k",
         str(output_audio),
     ]
-    res = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+    res = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
     if res.returncode != 0:
         raise RuntimeError(f"Studio denoise failed: {res.stderr[-300:]}")
     return output_audio
@@ -87,7 +86,6 @@ def separate_vocals_demucs(input_media: Path, output_dir: Path) -> Path:
     Returns path to isolated vocals WAV file.
     """
     output_dir.mkdir(parents=True, exist_ok=True)
-    import sys
     py_exe = sys.executable or "python"
 
     cmd = [
@@ -117,10 +115,10 @@ def separate_vocals_demucs(input_media: Path, output_dir: Path) -> Path:
 
 
 def remux_audio_into_video(video_path: Path, new_audio_path: Path, output_video: Path) -> Path:
-    """Mux new audio track with original video track (GPU or stream copy video, AAC audio)."""
+    """Mux new audio track with original video track (stream copy video, AAC audio)."""
     output_video.parent.mkdir(parents=True, exist_ok=True)
     cmd = [
-        "ffmpeg",
+        ffutils.FFMPEG,
         "-y",
         "-i", str(video_path),
         "-i", str(new_audio_path),
@@ -129,7 +127,8 @@ def remux_audio_into_video(video_path: Path, new_audio_path: Path, output_video:
         "-c:v", "copy",
         "-c:a", "aac",
         "-b:a", "192k",
-        "-shortest",
+        "-ar", "48000",
+        "-movflags", "+faststart",
         str(output_video),
     ]
     res = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
@@ -139,7 +138,7 @@ def remux_audio_into_video(video_path: Path, new_audio_path: Path, output_video:
 
 
 class EnhanceReq(BaseModel):
-    media_path: str  # Local absolute path or /media/... relative path
+    media_path: str  # /media/... relative path under DATA
     remux_video: bool = True
 
 
@@ -154,10 +153,13 @@ def enhance_media_audio(b: EnhanceReq):
         in_file = ffutils.safe_data_path(raw_path)
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
-    if not in_file.exists():
+    if not in_file.exists() or not in_file.is_file():
         raise HTTPException(404, f"File not found: {raw_path}")
+    if not ffutils.has_audio(in_file):
+        raise HTTPException(400, "Source media has no audio stream to enhance")
 
-    stem = in_file.stem
+    uid = uuid.uuid4().hex[:6]
+    stem = f"{in_file.stem}_{uid}"
     clean_audio_path = AUDIO_DIR / f"{stem}_denoised.aac"
     studio_denoise_audio(in_file, clean_audio_path)
 
@@ -184,7 +186,7 @@ class IsolateReq(BaseModel):
 
 @router.post("/isolate-vocals")
 def isolate_vocals_endpoint(b: IsolateReq):
-    """Isolate vocals and remove loud background music/gameplay sounds with Demucs."""
+    """Isolate vocals and remove loud background music/gameplay sounds with Demucs (or FFmpeg spectral fallback)."""
     raw_path = b.media_path.strip()
     if not raw_path:
         raise HTTPException(400, "media_path is required")
@@ -193,27 +195,34 @@ def isolate_vocals_endpoint(b: IsolateReq):
         in_file = ffutils.safe_data_path(raw_path)
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
-    if not in_file.exists():
+    if not in_file.exists() or not in_file.is_file():
         raise HTTPException(404, f"File not found: {raw_path}")
+    if not ffutils.has_audio(in_file):
+        raise HTTPException(400, "Source media has no audio stream")
 
-    stem = in_file.stem
+    uid = uuid.uuid4().hex[:6]
+    stem = f"{in_file.stem}_{uid}"
     target_job_dir = AUDIO_DIR / f"demucs_{stem}"
 
-    if HAS_DEMUCS:
-        vocals_wav = separate_vocals_demucs(in_file, target_job_dir)
-    else:
-        # Fallback to vocal isolation filter
-        vocals_wav = AUDIO_DIR / f"{stem}_vocals_fallback.aac"
-        cmd = [
-            "ffmpeg", "-y", "-i", str(in_file),
-            "-af", "highpass=f=200,lowpass=f=4000,equalizer=f=1000:t=q:w=1:g=4",
-            "-c:a", "aac", "-b:a", "192k", str(vocals_wav)
-        ]
-        subprocess.run(cmd, check=True)
-
-    out_audio_name = f"{stem}_pure_vocals.wav" if HAS_DEMUCS else vocals_wav.name
-    final_audio = AUDIO_DIR / out_audio_name
-    shutil.copy2(vocals_wav, final_audio)
+    try:
+        if HAS_DEMUCS:
+            vocals_wav = separate_vocals_demucs(in_file, target_job_dir)
+            final_audio = AUDIO_DIR / f"{stem}_pure_vocals.wav"
+            shutil.copy2(vocals_wav, final_audio)
+        else:
+            final_audio = AUDIO_DIR / f"{stem}_vocals_fallback.aac"
+            cmd = [
+                ffutils.FFMPEG, "-y", "-i", str(in_file),
+                "-vn",
+                "-af", "highpass=f=200,lowpass=f=4000,equalizer=f=1000:t=q:w=1:g=4,loudnorm=I=-14:TP=-1.0:LRA=11,aresample=48000",
+                "-ar", "48000", "-ac", "2", "-c:a", "aac", "-b:a", "192k", str(final_audio),
+            ]
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+            if res.returncode != 0:
+                raise RuntimeError(f"Vocal isolation fallback failed: {res.stderr[-300:]}")
+    finally:
+        if target_job_dir.exists():
+            shutil.rmtree(target_job_dir, ignore_errors=True)
 
     remux_url = None
     if b.remux_video and in_file.suffix.lower() in (".mp4", ".mov", ".mkv", ".webm"):

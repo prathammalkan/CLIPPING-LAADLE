@@ -8,7 +8,7 @@ const LEMO_STYLES = {
   code_tutorial:   { label: "3-Step Tech Tutorial",   engine: "lemo", group: "reference", bg: "#08091e", fg: "#f6f2df", accent: "#f0b93b", desc: "Navy constellation grid, terminal/waveform UI cards & COPY PASTE CTA (Ref: Video-9592)" },
   framed_gallery:  { label: "Framed 16:9 Art Card",   engine: "lemo", group: "reference", bg: "#faf5e1", fg: "#2d2118", accent: "#d92b22", desc: "Parchment mandala card, collab badges, 16:9 art window & delayed CTA (Ref: Video-26142)" },
   topdown_poetic:  { label: "Top-Down Poetic Vector", engine: "lemo", group: "reference", bg: "#0b191d", fg: "#f7f3e8", accent: "#ffe6a3", desc: "Bird's-eye teal river ripples, diyas, fairy lights & golden thread (Ref: Video-55898)" },
-  whiteboard_comic:{ label: "Live Whiteboard ELI5",   engine: "lemo", group: "reference", bg: "#171a1c", fg: "#1b1d1f", accent: "#e67e4d", desc: "Live whiteboard marker drawing, red jargon strike & top dark pill (Ref: Video-59894)" },
+  whiteboard_comic:{ label: "Live Whiteboard ELI5",   engine: "lemo", group: "reference", bg: "#171a1c", fg: "#f4f6f8", accent: "#e67e4d", desc: "Live whiteboard marker drawing, red jargon strike & top dark pill (Ref: Video-59894)" },
   style_listicle:  { label: "Split-Screen Listicle",  engine: "lemo", group: "reference", bg: "#050704", fg: "#ffffff", accent: "#d97757", desc: "Black starfield, coral italic serif title, active checklist & 9:16 card (Ref: Video-71276)" },
   cyber_tech:      { label: "Cyber & IT Tech Reel",   engine: "lemo", group: "reference", bg: "#060b17", fg: "#ffffff", accent: "#00f2fe", desc: "Navy cyber grid, glowing pill badges, timer ring, interactive topology cards & karaoke subtitles (Ref: @techsupportwithanish)" },
   // --- 8 Core Lemo Editorial & Kinetic Engines ---
@@ -44,6 +44,8 @@ function buildLemo({ title, scenes, cta_keyword, brand_handle, niche_name }, opt
     const o = {
       i, start: +cum.toFixed(3), dur: +d.toFixed(3),
       _words: Array.isArray(s._words) ? s._words : [],
+      _speech_dur: Number(s._speech_dur) || 0,
+      say: String(s.say || ""),
       kicker: String(s.kicker || ""), headline: String(s.headline || ""),
       body: String(s.body || ""), stat: String(s.stat || ""),
       stamp: String(s.stamp || ""),
@@ -208,7 +210,7 @@ function drawGoldWordCaption(text, cx, cy, maxW, fontSize, fontFam, sp, activeCo
       const isFuture = activeIdx >= 0 && wordCounter > activeIdx;
       const wStr = wi < lWords.length - 1 ? w + " " : w;
       const cleanW = w.toLowerCase().replace(/[^a-z0-9]/g, "");
-      const isKeyword = ["burp", "suite", "proxy", "intercept", "repeater", "sqli", "http", "200", "payload", "hacker", "hack", "cisco", "switch", "ping", "ip", "vulnerability"].includes(cleanW);
+      const isKeyword = CFG.key === "cyber_tech" && ["burp", "suite", "proxy", "intercept", "repeater", "sqli", "http", "200", "payload", "hacker", "hack", "cisco", "switch", "ping", "ip", "vulnerability", "api", "token", "ssh"].includes(cleanW);
 
       ctx.lineJoin = "round";
       ctx.lineWidth = Math.max(4 * S, fontSize * 0.14);
@@ -847,10 +849,15 @@ function renderReferenceStyle(t, idx, s, local, sp, enter, exit, alpha) {
     if (im) {
       drawCoverImage(im, wx + 18*S, wy + 18*S, ww - 36*S, wh - 36*S, sp, s.camera_move);
     } else {
-      // Whiteboard Title + Underline
-      ctx.fillStyle = "#1b1d1f"; ctx.font = "800 " + Math.round(52*S) + "px CFBody, sans-serif";
-      ctx.textAlign = "center"; ctx.fillText((CFG.title || "Explained Simply").slice(0, 26), W/2, wy + 94*S);
-      ctx.fillRect(wx + 120*S, wy + 118*S, ww - 240*S, 6*S);
+      // Whiteboard Title + Underline (adaptive shrink/wrap — never slice mid-word!)
+      const wbTitle = String(CFG.title || "Explained Simply").trim();
+      const wbSize = wbTitle.length > 26 ? Math.round(40*S) : Math.round(50*S);
+      const wbFont = "800 " + wbSize + "px " + (isHindi ? "CFHindi" : "CFBody") + ", sans-serif";
+      const wbLines = wrapLines(wbTitle, ww - 100*S, wbFont).slice(0, 2);
+      ctx.fillStyle = "#1b1d1f"; ctx.font = wbFont; ctx.textAlign = "center";
+      wbLines.forEach((ln, li) => ctx.fillText(ln, W/2, wy + (wbLines.length > 1 ? 68 : 92)*S + li*Math.round(wbSize*1.12)));
+      const ulY = wy + (wbLines.length > 1 ? 132 : 118)*S;
+      ctx.fillRect(wx + 120*S, ulY, ww - 240*S, 6*S);
 
       // Jargon Strikethrough Line (if kicker exists)
       if (s.kicker) {
@@ -1061,7 +1068,7 @@ function renderReferenceStyle(t, idx, s, local, sp, enter, exit, alpha) {
     const bLower = (s.body || "").toLowerCase();
     const kLower = (s.kicker || "").toLowerCase();
     const sayLower = (s.say || "").toLowerCase();
-    const fullText = (CFG.title || "" + " " + hLower + " " + bLower + " " + kLower + " " + sayLower).toLowerCase();
+    const fullText = ((CFG.title || "") + " " + hLower + " " + bLower + " " + kLower + " " + sayLower).toLowerCase();
     const isBurp = fullText.includes("burp") || fullText.includes("proxy") || fullText.includes("repeater") || fullText.includes("tamper") || fullText.includes("sqli");
     const isCisco = fullText.includes("cisco") || fullText.includes("packet tracer") || fullText.includes("packet-tracer") || fullText.includes("switch") || fullText.includes("topology") || fullText.includes("ping");
 
@@ -1576,14 +1583,22 @@ function renderReferenceStyle(t, idx, s, local, sp, enter, exit, alpha) {
         ctx.fillStyle = "rgba(255, 102, 0, 0.16)"; ctx.strokeStyle = "#ff6600"; ctx.lineWidth = 2.5*S;
         ctx.beginPath(); ctx.roundRect(cardX + 28*S, ctaY, cardW - 56*S, 310*S, 18*S); ctx.fill(); ctx.stroke();
 
-        ctx.fillStyle = "#ff6600"; ctx.font = "900 " + Math.round(26*S) + "px CFDisplay, sans-serif";
-        ctx.fillText("💬 COMMENT 'BURP' FOR FULL CHEAT SHEET PDF!", cardX + 54*S, ctaY + 60*S);
+        const ctaKw = String(s.cta_keyword || CFG.cta_keyword || "").trim();
+        const ctaHeading = ctaKw
+          ? ("COMMENT '" + ctaKw.toUpperCase() + "' FOR FULL GUIDE!")
+          : (s.headline ? String(s.headline).slice(0, 42) : "FOLLOW FOR MORE!");
+        const ctaSub = s.body
+          ? String(s.body).slice(0, 56)
+          : "Save this breakdown for later.";
+        const ctaBrand = String(CFG.brand_handle || s.kicker || CFG.niche_name || "ClipForge Studio").slice(0, 42);
+        ctx.fillStyle = PAL.accent; ctx.font = "900 " + Math.round(26*S) + "px CFDisplay, sans-serif";
+        ctx.fillText(ctaHeading, cardX + 54*S, ctaY + 60*S);
 
         ctx.fillStyle = "#ffffff"; ctx.font = "600 " + Math.round(21*S) + "px CFBody, sans-serif";
-        ctx.fillText("Get the exact commands, payloads & lab practice guide.", cardX + 54*S, ctaY + 120*S);
+        ctx.fillText(ctaSub, cardX + 54*S, ctaY + 120*S);
 
         ctx.fillStyle = "#00f2fe"; ctx.font = "800 " + Math.round(24*S) + "px CFBody, sans-serif";
-        ctx.fillText("🔔 Follow @TechSupport for Daily Cyber Reels", cardX + 54*S, ctaY + 190*S);
+        ctx.fillText(ctaBrand, cardX + 54*S, ctaY + 190*S);
 
         ctx.fillStyle = "#94a3b8"; ctx.font = "500 " + Math.round(18*S) + "px CFBody, sans-serif";
         ctx.fillText("Save this reel so you don't lose it when practicing!", cardX + 54*S, ctaY + 245*S);
@@ -1927,7 +1942,26 @@ window.EV = CFG.scenes.map(s => ({ t: s.start, kind: s.stat ? "stat" : "cut" }))
 window.TEXTS = t => {
   if (!CFG.scenes.length) return [];
   const s = CFG.scenes.find(x => t >= x.start && t < x.start + x.dur) || CFG.scenes[CFG.scenes.length - 1];
-  return s ? [s.kicker, s.stat, s.headline, s.body, s.stamp].filter(Boolean) : [];
+  if (!s) return [];
+  const isV = H > W;
+  const x0 = Math.round(W * 0.08), x1 = Math.round(W * 0.92);
+  const topY = isV ? Math.round(H * 0.14) : Math.round(H * 0.16);
+  const stepY = Math.round(H * 0.12);
+  const entries = [
+    ["kicker", s.kicker],
+    ["stat", s.stat],
+    ["headline", s.headline],
+    ["body", s.body],
+    ["stamp", s.stamp],
+  ].filter(([, v]) => Boolean(String(v || "").trim()));
+  return entries.map(([id, text], idx) => ({
+    id,
+    text: String(text),
+    x0,
+    y0: topY + idx * stepY,
+    x1,
+    y1: Math.min(H - 20, topY + (idx + 1) * stepY - 8),
+  }));
 };
 
 const REF_KEYS = new Set(["folk_katha","kalamkari_epic","myth_dossier","code_tutorial","framed_gallery","topdown_poetic","whiteboard_comic","style_listicle","cyber_tech"]);

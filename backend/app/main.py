@@ -69,16 +69,20 @@ app.include_router(youtube_publisher.router)
 @app.get("/api/voice/voicestudio/status")
 def voicestudio_status_stub():
     vs_url = (os.getenv("VOICESTUDIO_URL") or "").strip()
+    vs_key = (os.getenv("VOICESTUDIO_API_KEY") or "").strip()
+    hdrs = {"Authorization": f"Bearer {vs_key}"} if vs_key else {}
     if vs_url:
-        try:
-            import httpx
-            r = httpx.get(vs_url.rstrip("/") + "/api/voices", timeout=1.5)
-            if r.status_code == 200:
-                data = r.json()
-                voices = data if isinstance(data, list) else data.get("voices", [])
-                return {"ok": True, "status": "online", "voice_count": len(voices), "voices": voices}
-        except Exception:
-            pass
+        import httpx
+        base = vs_url.rstrip("/")
+        for ep in ("/v1/audio/voices", "/api/voices"):
+            try:
+                r = httpx.get(base + ep, headers=hdrs, timeout=1.5)
+                if r.status_code == 200:
+                    data = r.json()
+                    voices = data if isinstance(data, list) else data.get("voices") or data.get("data") or []
+                    return {"ok": True, "status": "online", "voice_count": len(voices), "voices": voices}
+            except Exception:
+                continue
     return {"ok": False, "status": "offline", "voice_count": 0, "voices": [], "message": "Using built-in Edge-TTS / Kokoro voices"}
 
 

@@ -8,37 +8,37 @@ import ScriptWriter from './ScriptWriter.jsx'
 import Offline from './Offline.jsx'
 import { YouTubePublishModal } from './YouTubePublishModal.jsx'
 
-function SelfCheck() {
+function SelfCheck({ health }) {
   const [r, setR] = useState(null), [busy, setBusy] = useState(false), [url, setUrl] = useState('')
-  const [autoRan, setAutoRan] = useState(false)
+  const ctrlRef = useRef(null)
+  useEffect(() => () => ctrlRef.current?.abort(), [])
 
-  useEffect(() => {
-    const t = setTimeout(() => {
-      if (!autoRan) {
-        setAutoRan(true)
-        setBusy(true)
-        api.selfcheck()
-          .then(setR)
-          .catch(() => {
-            setR([{ name: 'Backend', ok: false, detail: 'Could not connect to backend', fix: 'Start ClipForge with ./start.ps1 or ./start.sh' }])
-          })
-          .finally(() => setBusy(false))
-      }
-    }, 1000)
-    return () => clearTimeout(t)
-  }, [autoRan])
+  const runCheck = async () => {
+    ctrlRef.current?.abort()
+    ctrlRef.current = new AbortController()
+    setBusy(true)
+    try { setR(await api.selfcheck(url)) }
+    catch (e) { setR([{ name: 'Backend', ok: false, detail: e.message, fix: 'Start ClipForge with ./start.ps1 or ./start.sh' }]) }
+    setBusy(false)
+  }
 
   return <div className="card">
-    <h2>System Health &amp; Diagnostics</h2>
-    <p className="sub">Verify FFmpeg, GPU NVENC acceleration, yt-dlp, Deno EJS, Gemini Vision, Groq STT, and Motion Service.</p>
-    <div className="row tight" style={{ alignItems: 'flex-end' }}>
+    <div className="head">
+      <div>
+        <h2>System Health &amp; Diagnostics</h2>
+        <p className="sub" style={{ margin: '2px 0 0' }}>
+          Verify FFmpeg, GPU NVENC acceleration, yt-dlp, Deno EJS, live Gemini Vision, Groq STT, and Motion Service.
+        </p>
+      </div>
+      {health && (
+        <span className={'pill ' + (health.ok ? 'done' : 'error')}>
+          Core: {health.nvenc ? 'NVENC + ' : ''}{health.stt === 'cloud' ? 'Groq STT' : 'Local Whisper'}
+        </span>
+      )}
+    </div>
+    <div className="row tight" style={{ alignItems: 'flex-end', marginTop: 10 }}>
       <Field label="Test video link (optional)"><input style={{ minWidth: 260 }} value={url} onChange={e => setUrl(e.target.value)} placeholder="https://youtu.be/…" /></Field>
-      <button className="btn" disabled={busy} onClick={async () => {
-        setBusy(true)
-        try { setR(await api.selfcheck(url)) }
-        catch (e) { setR([{ name: 'Backend', ok: false, detail: e.message, fix: 'Start ClipForge with ./start.ps1 or ./start.sh' }]) }
-        setBusy(false)
-      }}>{busy ? <><Spinner /> Checking…</> : 'Full System Check'}</button>
+      <button className="btn" disabled={busy} onClick={runCheck}>{busy ? <><Spinner /> Checking…</> : 'Full System Check'}</button>
     </div>
     {r && <div style={{ marginTop: 14 }}>{r.map(c => (
       <div key={c.name} style={{ padding: '8px 0', borderTop: '1px solid var(--line)' }}>
@@ -171,12 +171,17 @@ function Settings({ health, refreshHealth }) {
   const [omniBusy, setOmniBusy] = useState(false)
   const [vs, setVs] = useState(null)
   const [ytSt, setYtSt] = useState(null)
+  const [audSt, setAudSt] = useState(null)
+  const [docSt, setDocSt] = useState(null)
+  const [skillsCount, setSkillsCount] = useState(null)
   const [showYtModal, setShowYtModal] = useState(false)
 
   const checkGateways = () => {
     api.omnirouteStatus().then(setOmni).catch(() => setOmni({ enabled: false, reachable: false }))
     api.voice.status().then(setVs).catch(() => setVs({ ok: false }))
     api.youtube.status().then(setYtSt).catch(() => setYtSt({ connected: false }))
+    api.audio.status().then(setAudSt).catch(() => setAudSt(null))
+    api.skills.installed().then(r => setSkillsCount(Array.isArray(r?.skills) ? r.skills.length : null)).catch(() => {})
   }
   useEffect(() => { checkGateways() }, [])
 
@@ -188,8 +193,11 @@ function Settings({ health, refreshHealth }) {
   const ADV_F = [
     ['GEMINI_API_KEYS', 'Extra Gemini Keys (comma-separated)', 'Automatic sequential failover'],
     ['GROQ_API_KEYS', 'Extra Groq Keys (comma-separated)', 'Automatic sequential failover'],
-    ['LLM_MODEL', 'Primary Gemini Model', 'Default: gemini-3.8-flash'],
+    ['LLM_MODEL', 'Primary Gemini Model', 'Default: gemini-3.5-flash'],
     ['LLM_FAST_MODEL', 'Fast Gemini Model', 'Default: gemini-3.5-flash-lite'],
+    ['LLM_BASE_URL', 'Custom OpenAI-Compatible Base URL (optional)', 'e.g. Ollama / LM Studio / local proxy'],
+    ['LLM_API_KEY', 'Custom LLM API Key (optional)', 'Used when LLM_BASE_URL is set'],
+    ['YTDLP_COOKIES', 'yt-dlp Cookie Source (optional)', 'chrome / edge / firefox or cookies file path'],
     ['WHISPER_MODEL', 'Local Whisper Fallback Model', 'Default: small'],
     ['AUTO_PURGE_CACHE', 'Auto-Purge Temp Cache (1 = ON, 0 = OFF)', 'Default: 1'],
     ['PEXELS_API_KEY', 'Pexels Video API Key (Free 200 req/hr)', 'pexels.com/api'],
@@ -264,7 +272,15 @@ function Settings({ health, refreshHealth }) {
         <Field label="Remote Backend API URL (leave blank when running on same host / -Share tunnel)">
           <div className="row tight" style={{ alignItems: 'center' }}>
             <input style={{ flex: 1 }} value={base} onChange={e => setBase(e.target.value)} placeholder="Blank for local / tunnel · or https://your-backend.trycloudflare.com" />
-            <button type="button" className="btn ghost sm" onClick={() => { setApiBase(base); refreshHealth(true); toast('Backend URL saved', 'ok') }}>Apply URL</button>
+            <button type="button" className="btn ghost sm" onClick={() => {
+              try {
+                const saved = setApiBase(base)
+                setBase(saved)
+                refreshHealth(true)
+                checkGateways()
+                toast(saved ? 'Backend URL saved' : 'Using same-origin backend URL', 'ok')
+              } catch (err) { toast(err.message, 'error') }
+            }}>Apply URL</button>
           </div>
         </Field>
       </div>
@@ -351,8 +367,53 @@ function Settings({ health, refreshHealth }) {
             <input type="password" value={v.OMNIROUTE_API_KEY ?? ''} onChange={e => setV({ ...v, OMNIROUTE_API_KEY: e.target.value })} />
           </Field>
         </div>
-        <button className="btn ghost sm" onClick={checkGateways}>Test Connection (:20128)</button>
+        <button className="btn ghost sm" disabled={omniBusy} onClick={async () => {
+          setOmniBusy(true)
+          try {
+            const patch = {}
+            if (v.OMNIROUTE_URL) patch.OMNIROUTE_URL = v.OMNIROUTE_URL
+            if (v.OMNIROUTE_API_KEY) patch.OMNIROUTE_API_KEY = v.OMNIROUTE_API_KEY
+            if (v.OMNIROUTE_MODEL) patch.OMNIROUTE_MODEL = v.OMNIROUTE_MODEL
+            if (Object.keys(patch).length) {
+              await api.settings(patch)
+              setV(p => { const n = { ...p }; delete n.OMNIROUTE_URL; delete n.OMNIROUTE_API_KEY; delete n.OMNIROUTE_MODEL; return n })
+            }
+            const st = await api.omnirouteStatus()
+            setOmni(st)
+            toast(st.reachable ? `Connected! ${st.model_count || 0} models active` : 'OmniRoute unreachable on configured port', st.reachable ? 'ok' : 'info')
+          } catch (e) { toast(e.message, 'error') }
+          setOmniBusy(false)
+        }}>Save &amp; Test Connection (:20128)</button>
       </details>
+    </div>
+
+    {/* Audio Studio & Dual-Engine Motion Toolkit */}
+    <div className="card">
+      <div className="head">
+        <div>
+          <h2>Audio Post-Production &amp; Motion Engines</h2>
+          <p className="sub" style={{ margin: 0 }}>
+            Inspect FFmpeg + Demucs vocal isolation status, bundled agent skills, and Chromium/HyperFrames rendering pipeline.
+          </p>
+        </div>
+        <div className="row tight" style={{ gap: 6 }}>
+          {skillsCount !== null && <span className="pill ok">{skillsCount} Skills Bundled</span>}
+          <span className={'pill ' + (audSt?.ffmpeg ? 'done' : '')}>
+            Audio: {audSt?.demucs_installed ? 'Demucs v4 + -14 LUFS' : 'Spectral EQ + -14 LUFS'}
+          </span>
+          <button className="btn sm ghost" onClick={async () => {
+            try { setDocSt(await api.m.doctor()); toast('Motion Engine diagnostics updated', 'ok') }
+            catch (e) { toast(e.message, 'error') }
+          }}>Check Motion Engine</button>
+        </div>
+      </div>
+      {docSt && (
+        <div style={{ marginTop: 10, fontSize: 12.5, padding: 10, borderRadius: 8, background: 'var(--panel2)', border: '1px solid var(--line)', color: 'var(--dim)' }}>
+          Chrome: <b style={{ color: docSt.chrome ? 'var(--ok)' : 'var(--amber)' }}>{docSt.chrome ? 'Ready' : 'Fallback'}</b> ·
+          HyperFrames: <b style={{ color: docSt.hf ? 'var(--ok)' : 'var(--amber)' }}>{docSt.hf ? 'Ready' : 'Fallback'}</b> ·
+          Lemo-Core: <b style={{ color: docSt.lemo ? 'var(--ok)' : 'var(--amber)' }}>{docSt.lemo ? 'Ready' : 'Fallback'}</b>
+        </div>
+      )}
     </div>
 
     {/* Direct YouTube Shorts Publishing */}
@@ -378,7 +439,7 @@ function Settings({ health, refreshHealth }) {
     {showYtModal && <YouTubePublishModal onClose={() => { setShowYtModal(false); checkGateways() }} />}
 
     <QuotaMonitor />
-    <SelfCheck />
+    <SelfCheck health={health} />
   </>
 }
 
@@ -402,19 +463,34 @@ function extractSharedUrl() {
     const p = new URLSearchParams(window.location.search)
     const cand = p.get('url') || p.get('text') || ''
     const m = cand.match(/https?:\/\/\S+/)
-    return m ? m[0] : ''
+    return m ? m[0].replace(/[),.;!?'"]+$/, '') : ''
   } catch { return '' }
 }
 
+function initialRoute(shared) {
+  if (shared) return { tab: 'clipper', sub: 'new' }
+  try {
+    const qTab = new URLSearchParams(window.location.search).get('tab')
+    if (qTab) return mapLegacyHash(qTab)
+  } catch {}
+  return mapLegacyHash(location.hash)
+}
+
 function Shell() {
-  const shared = extractSharedUrl()
-  const init = shared ? { tab: 'clipper', sub: 'new' } : mapLegacyHash(location.hash)
+  const [sharedUrl, setSharedUrl] = useState(() => extractSharedUrl())
+  const init = initialRoute(sharedUrl)
   const [tab, setTab] = useState(init.tab)
   const [motionSub, setMotionSub] = useState(init.tab === 'motion' && init.sub ? init.sub : 'reels')
   const [clipperSub, setClipperSub] = useState(init.tab === 'clipper' && init.sub ? init.sub : 'new')
-  const [sharedUrl, setSharedUrl] = useState(shared)
   const [openClipJob, setOpenClipJob] = useState(null)
   const [motionId, setMotionId] = useState(null)
+  const [routeSeed, setRouteSeed] = useState({ prompt: '', style: '' })
+
+  useEffect(() => {
+    if (sharedUrl && window.location.search) {
+      history.replaceState({}, '', `${window.location.pathname}#clipper`)
+    }
+  }, [sharedUrl])
 
   const [swUpdateReady, setSwUpdateReady] = useState(false)
   useEffect(() => {
@@ -471,6 +547,7 @@ function Shell() {
     const onHash = () => {
       const m = mapLegacyHash(location.hash)
       setTab(m.tab)
+      setOpenClipJob(null)
       if (m.tab === 'motion' && m.sub) setMotionSub(m.sub)
       if (m.tab === 'clipper' && m.sub) setClipperSub(m.sub)
     }
@@ -484,13 +561,16 @@ function Shell() {
     return () => clearInterval(timer.current)
   }, [jobs.map(j => j.status).join(), openClipJob])
 
-  const navigate = (t, sub = null, targetId = null) => {
+  const navigate = (t, sub = null, targetId = null, extra = null) => {
     const mapped = VALID_TABS.has(t) ? { tab: t, sub } : mapLegacyHash(t)
     setTab(mapped.tab)
     setOpenClipJob(null)
     if (mapped.tab === 'clipper' && mapped.sub) setClipperSub(mapped.sub)
     if (mapped.tab === 'motion' && mapped.sub) setMotionSub(mapped.sub)
     if (mapped.tab === 'motion' && targetId) setMotionId(targetId)
+    if (extra && (extra.prompt || extra.style)) {
+      setRouteSeed({ prompt: extra.prompt || '', style: extra.style || '' })
+    }
     if (location.hash !== '#' + mapped.tab) history.replaceState({}, '', '#' + mapped.tab)
   }
 
@@ -503,25 +583,31 @@ function Shell() {
 
   const aiReady = Boolean(health?.keys?.GEMINI_API_KEY || health?.keys?.GROQ_API_KEY || health?.keys?.LLM_BASE_URL)
 
-  if (offline && !health && offlineFor > 15) {
-    return <Offline onRetry={() => { refresh(); refreshHealth() }} />
+  if (offline && !health && offlineFor > 15 && tab !== 'settings') {
+    return <Offline onRetry={() => { refresh(); refreshHealth() }} onOpenSettings={() => setTab('settings')} />
   }
 
   return <div className="shell">
     {swUpdateReady && (
       <div
+        role="button"
+        tabIndex={0}
         style={{
-          position: 'fixed', top: 0, left: 0, right: 0, zIndex: 9999,
+          position: 'fixed', top: showInstall ? 44 : 0, left: 0, right: 0, zIndex: 9999,
           background: '#92400e', color: '#fef3c7', fontSize: 13, fontWeight: 600,
           padding: '8px 16px', display: 'flex', alignItems: 'center',
           justifyContent: 'center', gap: 12, cursor: 'pointer',
         }}
         onClick={() => {
-          navigator.serviceWorker?.controller?.postMessage({ type: 'SKIP_WAITING' })
-          location.reload()
+          setSwUpdateReady(false)
+          if (window.__cfSwReg?.waiting) {
+            window.__cfSwReg.waiting.postMessage({ type: 'SKIP_WAITING' })
+          } else {
+            navigator.serviceWorker?.getRegistration().then(r => r?.waiting?.postMessage({ type: 'SKIP_WAITING' })).catch(() => {})
+          }
         }}
       >
-        ⬆ Update available — click to reload
+        ⬆ Update available — click to apply &amp; reload
       </div>
     )}
     {showInstall && (
@@ -581,8 +667,15 @@ function Shell() {
           <button className={motionSub === 'scriptwriter' ? 'on' : ''} onClick={() => setMotionSub('scriptwriter')}>✍️ AI Script Writer</button>
           <button className={motionSub === 'reels' ? 'on' : ''} onClick={() => setMotionSub('reels')}>🎨 Motion Canvas Studio</button>
         </div>
-        {motionSub === 'scriptwriter' && <ScriptWriter onOpenInMotion={openInMotion} />}
-        {motionSub === 'reels' && <Motion initialProjectId={motionId} clearInitial={() => setMotionId(null)} />}
+        {motionSub === 'scriptwriter' && <ScriptWriter initialPrompt={routeSeed.prompt} onOpenInMotion={openInMotion} />}
+        {motionSub === 'reels' && (
+          <Motion
+            initialProjectId={motionId}
+            initialPrompt={routeSeed.prompt}
+            initialStyle={routeSeed.style}
+            clearInitial={() => { setMotionId(null); setRouteSeed({ prompt: '', style: '' }) }}
+          />
+        )}
       </>}
 
       {tab === 'settings' && <Settings health={health} refreshHealth={refreshHealth} />}

@@ -72,11 +72,12 @@ function build({ title, scenes }, opts = {}) {
   #stage{position:absolute;left:0;top:0;width:1080px;height:1920px;${scaleCss}overflow:hidden}
   .scene{position:absolute;left:0;top:0;width:1080px;height:1920px;color:${st.fg};overflow:hidden}
   .scene:not(#s0){opacity:0}
+  .scene-art{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.28;filter:saturate(1.1);z-index:0;pointer-events:none}
   #bg{position:absolute;left:0;top:0;width:1080px;height:1920px;background:${st.bg};overflow:hidden}
   .inner{position:absolute;left:90px;right:90px;top:250px;bottom:420px;display:flex;flex-direction:column;justify-content:center;gap:34px}
   .kicker{align-self:flex-start;font-size:40px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;padding:12px 26px;border-radius:999px;background:${accent};color:${st.fg === "#ffffff" || st.fg === "#eaf6ff" ? "#0b0b12" : "#fff"}}
-  .headline{font-size:118px;line-height:1.08;font-weight:${st.weight};${st.upper ? "text-transform:uppercase;" : ""}letter-spacing:-.01em;${st.glow ? `text-shadow:0 0 28px ${accent}99;` : ""}word-break:break-word}
-  .headline.long{font-size:92px}
+  .headline{font-size:90px;line-height:1.1;font-weight:${st.weight};${st.upper ? "text-transform:uppercase;" : ""}letter-spacing:-.01em;${st.glow ? `text-shadow:0 0 28px ${accent}99;` : ""}overflow-wrap:anywhere;word-break:break-word;max-width:100%}
+  .headline.long{font-size:70px}
   .w{display:inline-block}.hl{color:${accent}}
   .body{font-size:50px;line-height:1.35;font-weight:500;opacity:.92}
   .stat{font-size:210px;font-weight:900;color:${accent};line-height:1;${st.glow ? `text-shadow:0 0 40px ${accent}88;` : ""}}
@@ -92,15 +93,17 @@ function build({ title, scenes }, opts = {}) {
   .deco-line{position:absolute;left:90px;top:200px;width:200px;height:10px;background:${accent};border-radius:6px}`;
 
   const sceneHtml = sc.map((s) => {
-    const long = (s.headline || "").length > 38 ? " long" : "";
+    const long = (s.headline || "").length > 26 ? " long" : "";
     const dur = (s.i < sc.length - 1 ? s.dur + OV : s.dur).toFixed(2);
     if (s.motion_card_id) {
       const doc = cardDocument(s, gsapSrc);
       return `<div id="s${s.i}" class="scene clip" data-start="${s.start}" data-duration="${dur}" data-track-index="${1 + s.i % 2}">
         <iframe title="Motion card" srcdoc="${esc(doc)}" style="position:absolute;top:50%;left:0;width:1920px;height:1080px;border:0;transform:translateY(-50%) scale(.5625);transform-origin:left center"></iframe></div>`;
     }
+    const bgImg = s.image_url ? `<img class="scene-art" src="${esc(s.image_url)}" alt="" />` : "";
     return `<div id="s${s.i}" class="scene clip${st.card ? " card" : ""}" data-start="${s.start.toFixed(2)}" data-duration="${dur}" data-track-index="${1 + (s.i % 2)}">
-      <div class="inner">
+      ${bgImg}
+      <div class="inner" style="position:relative;z-index:2">
         ${s.kicker ? `<div class="kicker">${esc(s.kicker)}</div>` : ""}
         ${s.stat ? `<div class="stat">${esc(s.stat)}</div>` : ""}
         <div class="headline${long}">${words(s.headline, accent, true)}</div>
@@ -116,7 +119,7 @@ function build({ title, scenes }, opts = {}) {
 
   const js = `
   const tl = gsap.timeline({ paused: true });
-  const SC = ${safeJson(sc.map((s) => ({ i: s.i, start: +s.start.toFixed(2), dur: +s.dur.toFixed(2), card: !!s.motion_card_id, timings: headlineTimings(s), hasKicker: !!s.kicker, hasStat: !!s.stat, hasBody: !!s.body })))};
+  const SC = ${safeJson(sc.map((s) => ({ i: s.i, start: +s.start.toFixed(2), dur: +s.dur.toFixed(2), card: !!s.motion_card_id, timings: headlineTimings(s), hasKicker: !!s.kicker, hasStat: !!s.stat, hasBody: !!s.body, hasArt: !!s.image_url })))};
   const TOTAL = ${total.toFixed(2)}, OV = ${OV}, LAST = SC.length - 1;
   tl.fromTo("#bar", { scaleX: 0 }, { scaleX: 1, duration: TOTAL, ease: "none" }, 0);
   ${st.deco === "orbs" ? `tl.to(".o1", { x: 160, y: 120, duration: TOTAL, ease: "sine.inOut" }, 0); tl.to(".o2", { x: -140, y: -100, duration: TOTAL, ease: "sine.inOut" }, 0);` : ""}
@@ -124,8 +127,15 @@ function build({ title, scenes }, opts = {}) {
   ${st.deco === "stripes" ? `tl.fromTo(".s1", { x: -300 }, { x: 0, duration: 1.2, ease: "power4.out" }, 0); tl.fromTo(".s2", { x: 300 }, { x: 0, duration: 1.2, ease: "power4.out" }, 0);` : ""}
   SC.forEach((s) => {
     const el = "#s" + s.i, t = s.start;
-    if (s.i > 0) gsap.set(el, { opacity: 0 });
-    tl.fromTo(el, ${safeJson(sceneIn)}, { x: 0, scale: 1, opacity: 1, clipPath: "inset(0 0 0 0)", duration: s.i === 0 ? .01 : OV, ease: "power3.out", immediateRender: s.i === 0 }, t);
+    if (s.i > 0) {
+      gsap.set(el, { opacity: 0 });
+      tl.fromTo(el, ${safeJson(sceneIn)}, { x: 0, scale: 1, opacity: 1, clipPath: "inset(0 0 0 0)", duration: OV, ease: "power3.out", immediateRender: false }, t);
+    } else {
+      gsap.set(el, { opacity: 1, x: 0, scale: 1, clipPath: "inset(0 0 0 0)" });
+    }
+    if (s.hasArt) {
+      tl.fromTo(el + " .scene-art", { scale: 1.0 }, { scale: 1.12, duration: s.dur, ease: "none" }, t);
+    }
     if (s.card) {
       const clock = { progress: 0 };
       const seek = () => {
@@ -136,18 +146,22 @@ function build({ title, scenes }, opts = {}) {
       document.querySelector(el + " iframe").addEventListener("load", seek);
       tl.to(clock, { progress: 1, duration: s.dur, ease: "none", onUpdate: seek }, t);
     }
-    if (s.hasKicker) tl.from(el + " .kicker", { y: -40, opacity: 0, duration: .5, ease: "power3.out" }, t + .1);
-    if (s.hasStat) tl.from(el + " .stat", { scale: .4, opacity: 0, duration: .7, ease: "back.out(2)" }, t + .2);
+    if (s.hasKicker) {
+      if (s.i > 0) tl.from(el + " .kicker", { y: -40, opacity: 0, duration: .5, ease: "power3.out" }, t + .1);
+    }
+    if (s.hasStat) tl.from(el + " .stat", { scale: s.i === 0 ? .85 : .4, opacity: s.i === 0 ? 1 : 0, duration: .6, ease: "back.out(2)" }, s.i === 0 ? 0 : t + .2);
     if (s.timings.length) {
       s.timings.forEach((word, i) => {
         tl.from(el + " .headline .w:nth-child(" + (i + 1) + ")", {
           ...${safeJson(enterFrom)}, duration: Math.max(.04, Math.min(.22, word.e - word.s)), ease: "${ease}"
         }, t + word.s);
       });
-    } else {
+    } else if (s.i > 0) {
       tl.from(el + " .headline", { ...${safeJson(enterFrom)}, duration: .4, ease: "${ease}" }, t + .12);
+    } else {
+      tl.from(el + " .headline", { y: 18, duration: .35, ease: "power2.out" }, 0);
     }
-    if (s.hasBody) tl.from(el + " .body", { y: 40, opacity: 0, duration: .6, ease: "power2.out" }, t + .25 + .09 * 6);
+    if (s.hasBody) tl.from(el + " .body", { y: 40, opacity: 0, duration: .5, ease: "power2.out" }, t + Math.min(0.45, s.dur * 0.22));
     if (s.i < LAST) tl.to(el, { ...${safeJson(sceneOut)}, duration: OV, ease: "power2.in" }, t + s.dur);
     else tl.to(el, { opacity: 0, duration: .35, ease: "power1.in" }, TOTAL - .35);
   });
@@ -156,13 +170,28 @@ function build({ title, scenes }, opts = {}) {
   window.DUR = TOTAL;
   window.render = function(t) { tl.pause(Math.max(0, Math.min(TOTAL, t))); };
   window.film = { frame: window.render, duration: TOTAL, protocol: "0.1" };
-  document.fonts.ready.then(() => {
+  const onReady = () => {
     window.READY = true;
     if (!window.PREVIEW_CONTROLLED && ${opts.autoplay ? "true" : 'new URLSearchParams(location.search).has("play")'}) {
       tl.play(0);
       tl.eventCallback("onComplete", () => tl.play(0));
     }
-  });`;
+  };
+  const frames = typeof document.querySelectorAll === "function"
+    ? Array.from(document.querySelectorAll(".scene iframe"))
+    : [];
+  if (!frames.length) {
+    document.fonts.ready.then(onReady);
+  } else {
+    const waitFrames = Promise.all(
+      frames.map((fr) => new Promise((resolve) => {
+        if (fr.contentDocument && fr.contentDocument.readyState === "complete") return resolve();
+        fr.addEventListener("load", resolve, { once: true });
+        setTimeout(resolve, 1500);
+      }))
+    );
+    Promise.all([document.fonts.ready, waitFrames]).then(onReady);
+  }`;
 
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title || "Reel")}</title><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style></head>
 <body>

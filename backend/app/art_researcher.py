@@ -129,8 +129,10 @@ def _search_met_museum(query: str, limit: int = 4) -> list[dict]:
 def research_visual_direction(topic: str, niche: str, style_id: str, scenes: list[dict] | None = None) -> dict:
     """Use Gemini + Reference DNA + Wikimedia/Met Open Access to produce an actionable Art Direction Bible."""
     dna = load_reference_dna()
-    fmt = next((x for x in dna.get("core_viral_formats", []) if x["id"] == style_id), None)
-    micro = next((x for x in dna.get("ten_micro_animation_styles_from_71276", []) if x["id"] == style_id), None)
+    aliases = dna.get("style_aliases") or {}
+    mapped_id = aliases.get(style_id, style_id)
+    fmt = next((x for x in dna.get("core_viral_formats", []) if x["id"] in (style_id, mapped_id)), None)
+    micro = next((x for x in dna.get("ten_micro_animation_styles_from_71276", []) if x["id"] in (style_id, mapped_id)), None)
     style_ctx = json.dumps(fmt or micro or {"id": style_id}, ensure_ascii=False)
     scene_ctx = json.dumps(
         [{"id": i, "headline": s.get("headline", ""), "say": s.get("say", "")} for i, s in enumerate(scenes or [])],
@@ -206,7 +208,7 @@ def _generate_gemini_image(visual_prompt: str, out_path: Path, aspect: str = "9:
             except Exception as e:
                 last_err = e
 
-        for gm_model in ("gemini-2.0-flash-exp-image-generation", "gemini-2.5-flash-image-preview"):
+        for gm_model in ("gemini-2.5-flash-image", "gemini-3.1-flash-image"):
             try:
                 res = client.models.generate_content(
                     model=gm_model,
@@ -288,6 +290,13 @@ def generate_scene_asset(
     art_dir = DATA / "motion" / pid / "art"
     art_dir.mkdir(parents=True, exist_ok=True)
     stamp = uuid.uuid4().hex[:6]
+    # Remove any orphaned earlier assets for this scene slot
+    for old_f in list(art_dir.glob(f"s{scene_idx}_*")) + list(art_dir.glob(f"ref_s{scene_idx}_*")):
+        old_f.unlink(missing_ok=True)
+
+    style_hint = style_id.replace("_", " ").strip()
+    pal_hint = f", color palette: {', '.join(palette[:5])}" if palette else ""
+    enriched_prompt = f"{visual_prompt}. Art style: {style_hint}{pal_hint}".strip()
 
     # Legacy SVG presets now resolve to actual image providers.
     if engine in ("auto", "gemini_image", "svg_art"):
@@ -303,15 +312,15 @@ def generate_scene_asset(
         try:
             if eng == "omniroute":
                 dst = art_dir / f"s{scene_idx}_{stamp}.png"
-                _generate_omniroute_image(visual_prompt, dst, aspect=aspect)
+                _generate_omniroute_image(enriched_prompt, dst, aspect=aspect)
                 return {"ok": True, "engine": "omniroute", "image_url": f"/media/motion/{pid}/art/{dst.name}"}
             if eng == "gemini_image":
                 dst = art_dir / f"s{scene_idx}_{stamp}.png"
-                _generate_gemini_image(visual_prompt, dst, aspect=aspect)
+                _generate_gemini_image(enriched_prompt, dst, aspect=aspect)
                 return {"ok": True, "engine": "gemini_image", "image_url": f"/media/motion/{pid}/art/{dst.name}"}
             if eng == "pollinations":
                 dst = art_dir / f"s{scene_idx}_{stamp}.jpg"
-                _generate_pollinations_image(visual_prompt, dst, aspect=aspect)
+                _generate_pollinations_image(enriched_prompt, dst, aspect=aspect)
                 return {"ok": True, "engine": "pollinations", "image_url": f"/media/motion/{pid}/art/{dst.name}"}
         except Exception as e:
             errors.append(f"{eng}: {str(e)[:120]}")
@@ -327,8 +336,12 @@ def download_reference_to_scene(pid: str, scene_idx: int, image_url: str) -> dic
     art_dir.mkdir(parents=True, exist_ok=True)
     r = httpx.get(image_url, headers=UA, follow_redirects=True, timeout=25)
     ct = (r.headers.get("content-type") or "").lower()
-    if r.status_code != 200 or not ct.startswith("image/"):
-        raise RuntimeError(f"Could not download reference image (HTTP {r.status_code})")
+    if r.status_code != 200 or not ct.startswith("image/") or "svg" in ct:
+        raise RuntimeError(f"Could not download reference raster image (HTTP {r.status_code}, {ct})")
+    if len(r.content) < 512 or len(r.content) > 15 * 1024 * 1024:
+        raise RuntimeError("Reference image size out of allowed bounds (512B..15MB)")
+    for old_f in list(art_dir.glob(f"s{scene_idx}_*")) + list(art_dir.glob(f"ref_s{scene_idx}_*")):
+        old_f.unlink(missing_ok=True)
     ext = ".png" if "png" in ct else ".webp" if "webp" in ct else ".jpg"
     dst = art_dir / f"ref_s{scene_idx}_{uuid.uuid4().hex[:6]}{ext}"
     dst.write_bytes(r.content)

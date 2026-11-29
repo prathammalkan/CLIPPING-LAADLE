@@ -15,7 +15,7 @@ function loadRootEnv() {
         const k = line.slice(0, idx).trim();
         let v = line.slice(idx + 1).trim();
         if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1);
-        if (k && v) process.env[k] = v;
+        if (k && v && !(process.env[k] || "").trim()) process.env[k] = v;
       }
     } catch {}
   }
@@ -35,13 +35,19 @@ const IS_WIN = process.platform === "win32";
 const NPX = IS_WIN ? "npx.cmd" : "npx";
 const SAFE_ID_RE = /^[a-zA-Z0-9_-]{1,48}$/;
 
-// Detect NVIDIA NVENC once at startup for 4-5x faster GTX 1650 final renders (auto-fallback to libx264)
+// Detect NVIDIA NVENC via real probe once at startup (auto-fallback to libx264 when driver/GPU missing)
 let HAS_NVENC = false;
-try {
-  const { execFileSync } = require("child_process");
-  const encs = execFileSync("ffmpeg", ["-hide_banner", "-encoders"], { encoding: "utf8", timeout: 5000 });
-  HAS_NVENC = process.env.USE_NVENC !== "0" && encs.includes("h264_nvenc");
-} catch {}
+if (process.env.USE_NVENC !== "0") {
+  try {
+    const { execFileSync } = require("child_process");
+    execFileSync("ffmpeg", [
+      "-hide_banner", "-loglevel", "error",
+      "-f", "lavfi", "-i", "color=c=black:s=256x256:d=0.1",
+      "-c:v", "h264_nvenc", "-f", "null", "-"
+    ], { encoding: "utf8", timeout: 6000 });
+    HAS_NVENC = true;
+  } catch {}
+}
 
 // Resolve local hyperframes CLI entry script directly to avoid Windows npx.cmd + shell:true space-path bugs
 function findHyperframesCli() {
@@ -86,6 +92,7 @@ function corsHeaders(req) {
   const origin = req.headers.origin || "";
   const allowed =
     /^http:\/\/(127\.0\.0\.1|localhost):(5173|4173|8000|3000)$/.test(origin) ||
+    /^http:\/\/(192\.168|10\.|172\.(1[6-9]|2\d|3[01]))\.[0-9.]+(:\d+)?$/.test(origin) ||
     /^https:\/\/[a-zA-Z0-9-]+\.(vercel\.app|trycloudflare\.com|ts\.net)$/.test(origin) ||
     EXTRA_ORIGINS.includes(origin);
   return {
@@ -172,7 +179,7 @@ function stageSceneArt(project, dir) {
     if (u.startsWith("/media/")) {
       const rel = u.slice("/media/".length).replace(/^\/+/, "");
       const src = path.resolve(DATA, rel);
-      if (src.startsWith(DATA) && fs.existsSync(src)) {
+      if ((src === DATA || src.startsWith(DATA + path.sep)) && fs.existsSync(src)) {
         fs.mkdirSync(artDest, { recursive: true });
         const name = `s${idx}_${path.basename(src)}`;
         fs.copyFileSync(src, path.join(artDest, name));
@@ -216,8 +223,8 @@ async function renderLemo(job, p, dir, project, demo, out, audio) {
   );
   if (r.code !== 0 || !fs.existsSync(rawVideo)) return { ok: false, out: r.out };
 
-  // Always normalize Lemo MJPEG-piped stream -> broadcast yuv420p BT.709 TV range (GPU NVENC if available, else libx264)!
-  const vfNorm = ["-vf", "scale=in_range=full:out_range=tv,format=yuv420p"];
+  // Keep BT.709 TV range (already converted cleanly in video.mjs) without double range compression
+  const vfNorm = ["-vf", "format=yuv420p"];
   const vNormNvenc = [
     ...vfNorm, "-c:v", "h264_nvenc", "-preset", "p4", "-rc", "vbr", "-cq", q === "high" ? "18" : "21", "-b:v", "0",
     "-pix_fmt", "yuv420p", "-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
@@ -274,7 +281,8 @@ async function doRender(job, p) {
       job.log = "Lemo-Core failed, trying safe fallback... " + lr.out.slice(-400);
     } else if (!LEMO_STYLES[styleKey] || project.scenes?.some(s => s.motion_card_id)) {
       copyFontsInto(dir);
-      const { html, total } = build(project, { ...p.style, scale: demo ? 0.5 : 1, fps: demo ? 24 : p.fps || 30, gsapSrc: "gsap.min.js", fontBase: "fonts", audio });
+      const stagedHf = stageSceneArt(project, dir);
+      const { html, total } = build(stagedHf, { ...p.style, scale: demo ? 0.5 : 1, fps: demo ? 24 : p.fps || 30, gsapSrc: "gsap.min.js", fontBase: "fonts", audio });
       fs.writeFileSync(path.join(dir, "index.html"), html, "utf8");
       fs.copyFileSync(GSAP, path.join(dir, "gsap.min.js"));
       const hfArgs = ["render", dir, "--output", out, "--fps", String(demo ? 24 : p.fps || 30), "--quality", demo ? "draft" : p.quality || "standard", "--workers", "auto"];
@@ -293,6 +301,7 @@ async function doRender(job, p) {
     }
 
     fs.rmSync(out, { force: true });
+    copyFontsInto(dir);
     const W = demo ? 540 : 1080, H = demo ? 960 : 1920, fps = demo ? 24 : p.fps || 30;
     const s2 = await safe.render({ project, style: p.style || {}, out, fps, W, H, audio: audio ? path.join(dir, audio) : null, workdir: dir });
     if (s2.code === 0 && fs.existsSync(out)) {
@@ -303,8 +312,10 @@ async function doRender(job, p) {
       job.status = "error"; job.error = "Render failed: " + (job.log || "").slice(-250) + " | Safe: " + s2.out.slice(-250);
     }
   } finally {
-    // Always remove temporary build_<id> dir (copied fonts + raw video) so disk never grows unbounded!
-    fs.rmSync(dir, { recursive: true, force: true });
+    // Always remove temporary build_<id> dir (copied fonts + raw video); retry asynchronously if Windows briefly locks Chromium files
+    try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 6, retryDelay: 150 }); } catch {
+      setTimeout(() => { try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 6, retryDelay: 250 }); } catch {} }, 1500);
+    }
   }
 }
 
@@ -344,6 +355,7 @@ async function renderStoryboard(p) {
     cum += d;
     return String(t);
   });
+  if (!times.length) return { frames: [], times: [] };
   const found = findLemoScript(path.join("render", "still.mjs"));
   if (!found) throw new Error("still.mjs not found");
   const r = await run(process.execPath, [found.script, dir, ...times, "--size", "360x640"], { cwd: found.cwd }, null, 90000);
@@ -428,7 +440,16 @@ http.createServer(async (req, res) => {
       const r = HF_CLI
         ? await run(process.execPath, [HF_CLI, "doctor"], { cwd: os.tmpdir() }, null, 60000)
         : await run(NPX, ["--no-install", "hyperframes", "doctor"], { cwd: os.tmpdir() }, null, 60000);
-      return send(req, res, 200, { code: r.code, out: r.out });
+      const outTxt = String(r.out || "");
+      const chromeOk = /✓\s*Chrome/i.test(outTxt) || Boolean(process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH));
+      return send(req, res, 200, {
+        code: r.code,
+        out: outTxt,
+        chrome: chromeOk,
+        hf: Boolean(HF_CLI),
+        lemo: Boolean(findLemoScript(path.join("render", "video.mjs"))),
+        nvenc: HAS_NVENC,
+      });
     }
     send(req, res, 404, { error: "not found" });
   } catch (e) {

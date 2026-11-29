@@ -13,6 +13,7 @@ services:
       - DATA_DIR=/data
     volumes:
       - ./data:/data
+    shm_size: "2gb"
     restart: unless-stopped
 
   backend:
