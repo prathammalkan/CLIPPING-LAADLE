@@ -124,7 +124,7 @@ function Brief({ onCreated, vsStatus, initialPrompt = '' }) {
       <textarea rows={b.mode === 'script' ? 6 : 3} value={b.brief} onChange={e => set('brief', e.target.value)} />
     </Field>
     <Field label="Video length (seconds)"><div className="row tight">{[15, 30, 45, 60].map(d => <button key={d} type="button" className={'btn sm ' + (b.duration === d ? '' : 'ghost')} onClick={() => set('duration', d)}>{d}s</button>)}<input style={{ width: 100 }} type="number" min="8" max="180" value={b.duration} onChange={e => set('duration', e.target.value === '' ? '' : +e.target.value)} onBlur={e => set('duration', Math.max(8, Math.min(180, Math.round(+e.target.value) || 30)))} /></div></Field>
-    <Field label="Video Output Language"><Seg label="Language" value={b.lang} onChange={v => set('lang', v)} options={[['english', 'English', 'Default'], ['hinglish', 'Hinglish', 'Video output only'], ['hindi', 'Hindi', 'Video output only']]} /></Field>
+    <Field label="Video Output Language"><Seg label="Language" value={b.lang} onChange={v => set('lang', v)} options={[['hindi_hinglish', 'Hindi + Hinglish', 'Devanagari Hindi voice + Hinglish captions'], ['english', 'English', 'Default'], ['hinglish', 'Hinglish', 'Roman Hindi'], ['hindi', 'Hindi', 'Pure Devanagari']]} /></Field>
     <div className="row">
       <Field label="Tone"><select value={b.tone} onChange={e => set('tone', e.target.value)}>{['energetic', 'serious', 'funny', 'inspirational', 'educational', 'dramatic'].map(t => <option key={t}>{t}</option>)}</select></Field>
       <Field label="Voiceover Engine" hint={vsStatus?.ok ? `VoiceStudio live on :3900 (${vsStatus.voice_count} voice(s))` : 'VoiceStudio offline — Edge-TTS / Kokoro ready.'}>
@@ -163,7 +163,7 @@ function Script({ pr, setPr, next, vsStatus }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [archFor])
   const up = (i, k, v) => setSc(s => ({ ...s, scenes: s.scenes.map((x, j) => j === i ? { ...x, [k]: v } : x) }))
-  const addScene = () => setSc(s => ({ ...s, scenes: [...s.scenes, { kicker: '', headline: 'New Scene', body: '', stat: '', stamp: '', visual_prompt: '', camera_move: 'zoom_in', dur: 4, say: '' }] }))
+  const addScene = () => setSc(s => ({ ...s, scenes: [...s.scenes, { shot_type: 'kinetic_statement', kicker: '', headline: 'New Scene', body: '', stat: '', stamp: '', visual_prompt: '', camera_move: 'zoom_in', dur: 4, say: '', caption: '' }] }))
   const delScene = (i) => setSc(s => ({ ...s, scenes: s.scenes.filter((_, j) => j !== i) }))
   const insertMotionCard = (c) => {
     setSc(s => ({
@@ -269,6 +269,13 @@ function Script({ pr, setPr, next, vsStatus }) {
       {sc.scenes.map((s, i) => <div className="scene" key={i}><div className="n">{i + 1}</div>
         <div>
           <div className="row">
+            <Field label="Shot Type">
+              <select value={s.shot_type || 'hero_art'} onChange={e => up(i, 'shot_type', e.target.value)}>
+                {['hero_art', 'comparison', 'diagram_flow', 'stat_counter', 'timeline', 'code_terminal', 'kinetic_statement', 'archive_search', 'motion_card', 'cta_funnel'].map(st => (
+                  <option key={st} value={st}>{st}</option>
+                ))}
+              </select>
+            </Field>
             <Field label="Kicker"><input value={s.kicker || ''} onChange={e => up(i, 'kicker', e.target.value)} /></Field>
             <Field label="Big Stat"><input value={s.stat || ''} onChange={e => up(i, 'stat', e.target.value)} /></Field>
             <Field label="Accent Stamp"><input value={s.stamp || ''} onChange={e => up(i, 'stamp', e.target.value)} placeholder="e.g. STEP 1 / FACT / API" /></Field>
@@ -280,7 +287,10 @@ function Script({ pr, setPr, next, vsStatus }) {
           </fieldset>}
           <Field label="Headline"><input value={s.headline || ''} onChange={e => up(i, 'headline', e.target.value)} /></Field>
           <Field label="Body"><input value={s.body || ''} onChange={e => up(i, 'body', e.target.value)} /></Field>
-          {pr.voice && <Field label="Voice-over line"><input value={s.say || ''} onChange={e => up(i, 'say', e.target.value)} /></Field>}
+          <div className="row">
+            {pr.voice && <Field label="Spoken Audio (say / Hindi)"><input value={s.say || ''} onChange={e => up(i, 'say', e.target.value)} placeholder="Clean Devanagari / spoken line for TTS" /></Field>}
+            <Field label="Karaoke Caption (Hinglish)"><input value={s.caption || ''} onChange={e => up(i, 'caption', e.target.value)} placeholder="Crisp Roman Hinglish display caption" /></Field>
+          </div>
           <div className="row" style={{ alignItems: 'flex-end' }}>
             <Field label="Scene Visual Art Prompt"><input value={s.visual_prompt || ''} onChange={e => up(i, 'visual_prompt', e.target.value)} placeholder="Describe scene artwork (auto-filled from headline if blank)" /></Field>
             <Field label="Camera Move">

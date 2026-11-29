@@ -19,7 +19,22 @@ router = APIRouter(prefix="/api/publish/youtube", tags=["youtube_publisher"])
 DATA = ffutils.DATA
 OAUTH_FILE = DATA / "youtube_oauth.json"
 CLIENT_SECRETS_FILE = DATA / "youtube_client_secret.json"
+PENDING_STATES_FILE = DATA / "youtube_oauth_pending.json"
 _PENDING_STATES: dict[str, tuple[float, str]] = {}
+
+def _load_pending_states() -> dict:
+    if PENDING_STATES_FILE.exists():
+        try:
+            return json.loads(PENDING_STATES_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            return {}
+    return {}
+
+def _save_pending_states(st: dict):
+    try:
+        PENDING_STATES_FILE.write_text(json.dumps(st), encoding="utf-8")
+    except Exception:
+        pass
 
 SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.readonly"]
 
@@ -171,11 +186,17 @@ def get_auth_url(flow_type: str = "web"):
     redirect_uri = "http://localhost:8000/api/publish/youtube/callback"
     flow.redirect_uri = redirect_uri
     st_tok = secrets.token_urlsafe(24)
-    now = time.time()
-    for k in [k for k, (ts, _) in _PENDING_STATES.items() if now - ts > 900]:
-        _PENDING_STATES.pop(k, None)
-    _PENDING_STATES[st_tok] = (now, redirect_uri)
     auth_url, _ = flow.authorization_url(prompt="consent", access_type="offline", state=st_tok, include_granted_scopes="true")
+
+    states = _load_pending_states()
+    now = time.time()
+    states = {k: v for k, v in states.items() if isinstance(v, dict) and now - v.get("ts", 0) < 1800}
+    states[st_tok] = {
+        "ts": now,
+        "redirect_uri": redirect_uri,
+        "code_verifier": getattr(flow, "code_verifier", None)
+    }
+    _save_pending_states(states)
     return {"auth_url": auth_url, "redirect_uri": redirect_uri}
 
 
@@ -194,12 +215,12 @@ def oauth_callback(code: str = "", error: str = "", state: str = ""):
         <h2>Missing authorization code</h2></body></html>
         """)
 
-    if _PENDING_STATES and state not in _PENDING_STATES:
-        return HTMLResponse("""
-        <!DOCTYPE html><html><body style="font-family:sans-serif;background:#09090b;color:#ef4444;text-align:center;padding:50px;">
-        <h2>Invalid or expired OAuth state</h2><p>Please restart authentication from ClipForge.</p></body></html>
-        """, status_code=400)
-    expected_uri = _PENDING_STATES.pop(state, (0.0, ""))[1] if state else ""
+    states = _load_pending_states()
+    state_info = states.pop(state, {}) if state else {}
+    _save_pending_states(states)
+
+    expected_uri = state_info.get("redirect_uri") if isinstance(state_info, dict) else ""
+    expected_verifier = state_info.get("code_verifier") if isinstance(state_info, dict) else None
 
     _ensure_client_secrets_from_env()
     from google_auth_oauthlib.flow import InstalledAppFlow
@@ -213,6 +234,8 @@ def oauth_callback(code: str = "", error: str = "", state: str = ""):
         try:
             flow = InstalledAppFlow.from_client_secrets_file(str(CLIENT_SECRETS_FILE), SCOPES)
             flow.redirect_uri = r_uri
+            if expected_verifier:
+                flow.code_verifier = expected_verifier
             flow.fetch_token(code=code)
             creds = flow.credentials
             OAUTH_FILE.write_text(creds.to_json(), encoding="utf-8")

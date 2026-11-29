@@ -30,6 +30,22 @@ function headlineTimings(scene) {
   return timings;
 }
 
+function captionWords(scene) {
+  const txt = String(scene.caption || scene.say || "").trim();
+  if (!txt) return [];
+  const wordsArr = txt.split(/\s+/).filter(Boolean);
+  const timings = (scene._caption_words && scene._caption_words.length) ? scene._caption_words : (scene._words || []);
+  if (timings.length === wordsArr.length) {
+    return wordsArr.map((w, i) => ({ w, s: +timings[i].s || 0, e: +timings[i].e || ((+timings[i].s || 0) + 0.25) }));
+  }
+  const sd = Math.max(1.2, +scene._speech_dur || +scene.dur || 3.5);
+  return wordsArr.map((w, i) => ({
+    w,
+    s: +((i / wordsArr.length) * (sd * 0.92)).toFixed(3),
+    e: +(((i + 1) / wordsArr.length) * (sd * 0.92)).toFixed(3),
+  }));
+}
+
 function normHex(hex, fallback) {
   const s = String(hex || "").trim();
   if (/^#[0-9a-fA-F]{6}$/.test(s)) return s;
@@ -90,7 +106,21 @@ function build({ title, scenes }, opts = {}) {
   .o2{width:800px;height:800px;right:-300px;bottom:100px;background:#ffffff55}
   .stripe{position:absolute;left:-200px;width:1500px;height:90px;background:${accent};transform:rotate(-12deg)}
   .s1{top:120px}.s2{bottom:240px;background:#111}
-  .deco-line{position:absolute;left:90px;top:200px;width:200px;height:10px;background:${accent};border-radius:6px}`;
+  .deco-line{position:absolute;left:90px;top:200px;width:200px;height:10px;background:${accent};border-radius:6px}
+  .stamp-tag{align-self:flex-start;font-size:32px;font-weight:800;padding:8px 20px;border-radius:12px;border:2px solid ${accent};color:${accent};background:rgba(0,0,0,.35)}
+  .vs-grid{display:grid;grid-template-columns:1fr auto 1fr;gap:18px;align-items:stretch;margin-top:8px}
+  .vs-box{background:rgba(255,255,255,.08);border:2px solid rgba(255,255,255,.18);border-radius:24px;padding:28px 22px;display:flex;flex-direction:column;gap:12px}
+  .vs-box.vs-r{border-color:${accent};background:rgba(255,255,255,.12)}
+  .vs-box b{font-size:26px;letter-spacing:.1em;color:${accent}}
+  .vs-box span{font-size:38px;font-weight:700;line-height:1.25}
+  .vs-badge{align-self:center;width:64px;height:64px;border-radius:50%;background:${accent};color:#0b0b12;font-size:26px;font-weight:900;display:grid;place-items:center}
+  .flow-row{display:flex;align-items:center;gap:14px;flex-wrap:nowrap;margin-top:8px}
+  .flow-chip{flex:1;background:rgba(255,255,255,.08);border:2px solid ${accent}88;border-radius:22px;padding:24px 16px;display:flex;flex-direction:column;gap:8px;text-align:center}
+  .flow-chip b{font-size:24px;color:${accent}}
+  .flow-chip span{font-size:32px;font-weight:700;line-height:1.2}
+  .flow-arr{font-size:40px;font-weight:900;color:${accent}}
+  .cap-bar{position:absolute;left:64px;right:64px;bottom:340px;background:rgba(6,10,18,.86);border:2px solid ${accent}88;border-radius:26px;padding:22px 28px;font-size:38px;line-height:1.35;font-weight:800;text-align:center;color:rgba(255,255,255,.76);z-index:5}
+  .cap-bar .cw{display:inline-block;transition:none}`;
 
   const sceneHtml = sc.map((s) => {
     const long = (s.headline || "").length > 26 ? " long" : "";
@@ -101,14 +131,32 @@ function build({ title, scenes }, opts = {}) {
         <iframe title="Motion card" srcdoc="${esc(doc)}" style="position:absolute;top:50%;left:0;width:1920px;height:1080px;border:0;transform:translateY(-50%) scale(.5625);transform-origin:left center"></iframe></div>`;
     }
     const bgImg = s.image_url ? `<img class="scene-art" src="${esc(s.image_url)}" alt="" />` : "";
+    const stype = String(s.shot_type || "").toLowerCase();
+    let visualModule = "";
+    if (stype === "comparison" && s.body) {
+      const pts = String(s.body).split(/\s+vs\s+|\||->|⇄/i).map(x => x.trim()).filter(Boolean);
+      visualModule = `<div class="vs-grid"><div class="vs-box vs-l"><b>BEFORE</b><span>${esc(pts[0] || s.kicker || "OLD")}</span></div><div class="vs-badge">VS</div><div class="vs-box vs-r"><b>AFTER</b><span>${esc(pts[1] || s.stat || "NEW")}</span></div></div>`;
+    } else if (stype === "diagram_flow" && s.body) {
+      const nodes = String(s.body).split(/->|⇄|,/).map(x => x.trim()).filter(Boolean).slice(0, 3);
+      visualModule = `<div class="flow-row">${nodes.map((n, ni) => `<div class="flow-chip"><b>0${ni + 1}</b><span>${esc(n)}</span></div>`).join('<div class="flow-arr">&rarr;</div>')}</div>`;
+    } else if (s.body) {
+      visualModule = `<div class="body">${esc(s.body)}</div>`;
+    }
+    const capTxt = String(s.caption || "").trim();
+    const capHtml = (capTxt && capTxt.toLowerCase() !== String(s.headline || "").trim().toLowerCase())
+      ? `<div class="cap-bar">${esc(capTxt).split(/\s+/).filter(Boolean).map(w => `<span class="cw">${w}</span>`).join(" ")}</div>`
+      : "";
     return `<div id="s${s.i}" class="scene clip${st.card ? " card" : ""}" data-start="${s.start.toFixed(2)}" data-duration="${dur}" data-track-index="${1 + (s.i % 2)}">
       ${bgImg}
       <div class="inner" style="position:relative;z-index:2">
         ${s.kicker ? `<div class="kicker">${esc(s.kicker)}</div>` : ""}
+        ${s.stamp ? `<div class="stamp-tag">${esc(s.stamp)}</div>` : ""}
         ${s.stat ? `<div class="stat">${esc(s.stat)}</div>` : ""}
         <div class="headline${long}">${words(s.headline, accent, true)}</div>
-        ${s.body ? `<div class="body">${esc(s.body)}</div>` : ""}
-      </div><div class="count">${s.i + 1} / ${sc.length}</div></div>`;
+        ${visualModule}
+      </div>
+      ${capHtml}
+      <div class="count">${s.i + 1} / ${sc.length}</div></div>`;
   }).join("\n");
 
   const audio = opts.audio ? `<audio data-start="0" data-duration="${total.toFixed(2)}" data-track-index="20" data-volume="1" src="${esc(opts.audio)}"></audio>` : "";
@@ -119,7 +167,14 @@ function build({ title, scenes }, opts = {}) {
 
   const js = `
   const tl = gsap.timeline({ paused: true });
-  const SC = ${safeJson(sc.map((s) => ({ i: s.i, start: +s.start.toFixed(2), dur: +s.dur.toFixed(2), card: !!s.motion_card_id, timings: headlineTimings(s), hasKicker: !!s.kicker, hasStat: !!s.stat, hasBody: !!s.body, hasArt: !!s.image_url })))};
+  const SC = ${safeJson(sc.map((s) => ({
+    i: s.i, start: +s.start.toFixed(2), dur: +s.dur.toFixed(2), card: !!s.motion_card_id,
+    timings: headlineTimings(s), capWords: captionWords(s),
+    hasKicker: !!s.kicker, hasStat: !!s.stat, hasBody: !!s.body && !["comparison", "diagram_flow"].includes(String(s.shot_type || "").toLowerCase()),
+    hasVs: String(s.shot_type || "").toLowerCase() === "comparison" && !!s.body,
+    hasFlow: String(s.shot_type || "").toLowerCase() === "diagram_flow" && !!s.body,
+    hasArt: !!s.image_url,
+  })))};
   const TOTAL = ${total.toFixed(2)}, OV = ${OV}, LAST = SC.length - 1;
   tl.fromTo("#bar", { scaleX: 0 }, { scaleX: 1, duration: TOTAL, ease: "none" }, 0);
   ${st.deco === "orbs" ? `tl.to(".o1", { x: 160, y: 120, duration: TOTAL, ease: "sine.inOut" }, 0); tl.to(".o2", { x: -140, y: -100, duration: TOTAL, ease: "sine.inOut" }, 0);` : ""}
@@ -162,6 +217,14 @@ function build({ title, scenes }, opts = {}) {
       tl.from(el + " .headline", { y: 18, duration: .35, ease: "power2.out" }, 0);
     }
     if (s.hasBody) tl.from(el + " .body", { y: 40, opacity: 0, duration: .5, ease: "power2.out" }, t + Math.min(0.45, s.dur * 0.22));
+    if (s.hasVs) tl.from(el + " .vs-box", { y: 36, opacity: 0, stagger: 0.16, duration: .45, ease: "power3.out" }, t + 0.18);
+    if (s.hasFlow) tl.from(el + " .flow-chip", { scale: 0.85, opacity: 0, stagger: 0.16, duration: .42, ease: "back.out(1.6)" }, t + 0.18);
+    if (s.capWords && s.capWords.length) {
+      s.capWords.forEach((cw, ci) => {
+        tl.to(el + " .cap-bar .cw:nth-child(" + (ci + 1) + ")", { color: "${accent}", duration: 0.08 }, t + cw.s);
+        tl.to(el + " .cap-bar .cw:nth-child(" + (ci + 1) + ")", { color: "#ffffff", duration: 0.08 }, t + cw.e);
+      });
+    }
     if (s.i < LAST) tl.to(el, { ...${safeJson(sceneOut)}, duration: OV, ease: "power2.in" }, t + s.dur);
     else tl.to(el, { opacity: 0, duration: .35, ease: "power1.in" }, TOTAL - .35);
   });

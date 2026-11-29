@@ -31,7 +31,15 @@ for (const style of Object.keys(LEMO_STYLES)) {
     throw new Error(`bad Lemo ${style}`);
   }
   const win = {};
-  const ctxStub = new Proxy({}, { get: () => () => {} });
+  const gradStub = { addColorStop: () => {} };
+  const ctxStub = new Proxy({}, {
+    get: (_, prop) => {
+      if (prop === "createLinearGradient" || prop === "createRadialGradient") return () => gradStub;
+      if (prop === "measureText") return (s) => ({ width: String(s || "").length * 14 });
+      if (prop === "createImageData") return (w, h) => ({ width: w || 1, height: h || 1, data: new Uint8ClampedArray((w || 1) * (h || 1) * 4) });
+      return () => {};
+    },
+  });
   const canvasStub = { width: 0, height: 0, getContext: () => ctxStub };
   const docStub = {
     getElementById: () => canvasStub,
@@ -54,4 +62,63 @@ if (!safeRes.text.includes("Dialogue:") || Math.abs(safeRes.total - 12) > 0.01) 
   throw new Error("safe.ass failed for Lemo style");
 }
 if (LEMO_STYLES.whiteboard_comic.fg === "#1b1d1f") throw new Error("whiteboard_comic dark-on-dark swatch regression");
-console.log("ok", n, "combinations + herk_cards + safe + Lemo TEXTS");
+
+// Verify choreographed shot types + voice-locked _caption_words in HF & Lemo engines
+const richScenes = [
+  {
+    shot_type: "comparison",
+    kicker: "VS CHECK",
+    headline: "Old Cards vs UPI",
+    body: "2% fee vs 0% instant transfer",
+    stamp: "REALITY",
+    say: "पुराने कार्ड से बेहतर UPI निकला",
+    caption: "Purane card se behtar UPI nikla",
+    _caption_words: [
+      { w: "Purane", s: 0.0, e: 0.4 },
+      { w: "card", s: 0.42, e: 0.75 },
+      { w: "se", s: 0.77, e: 0.95 },
+      { w: "behtar", s: 0.98, e: 1.4 },
+      { w: "UPI", s: 1.42, e: 1.8 },
+      { w: "nikla", s: 1.82, e: 2.3 },
+    ],
+    _speech_dur: 2.5,
+    dur: 3.5,
+  },
+  {
+    shot_type: "diagram_flow",
+    kicker: "PIPELINE",
+    headline: "Scan to Bank in 1 Sec",
+    body: "QR -> Switch -> Bank -> Done",
+    stamp: "FLOW",
+    say: "एक सेकंड में बैंक से बैंक",
+    caption: "Ek second mein bank se bank",
+    _speech_dur: 2.4,
+    dur: 3.5,
+  },
+];
+const hfRich = build({ title: "rich", scenes: richScenes }, { style: "kinetic", transition: "smooth", scale: 0.5 });
+if (!hfRich.html.includes("Purane") || !hfRich.html.includes("vs-grid") || !hfRich.html.includes("flow-row")) {
+  throw new Error("HF builder missing rich comparison/flow/caption support");
+}
+for (const ls of ["whiteboard_comic", "vox_paper"]) {
+  const { html } = build({ title: "rich", scenes: richScenes }, { style: ls, width: 540, height: 960 });
+  const js = html.split("<script>")[1].split("</script>")[0];
+  const win = {};
+  const gradStub = { addColorStop: () => {} };
+  const ctxStub = new Proxy({}, {
+    get: (_, prop) => {
+      if (prop === "createLinearGradient" || prop === "createRadialGradient") return () => gradStub;
+      if (prop === "measureText") return (s) => ({ width: String(s || "").length * 14 });
+      if (prop === "createImageData") return (w, h) => ({ width: w || 1, height: h || 1, data: new Uint8ClampedArray((w || 1) * (h || 1) * 4) });
+      return () => {};
+    },
+  });
+  const canvasStub = { width: 0, height: 0, getContext: () => ctxStub };
+  const docStub = { getElementById: () => canvasStub, fonts: { ready: { then: () => {} } } };
+  new Function("window", "document", "Image", "URLSearchParams", "location", js)(win, docStub, class {}, URLSearchParams, { search: "" });
+  win.render(0.8);
+  win.render(4.2);
+  const t0 = win.TEXTS(0.8);
+  if (!Array.isArray(t0) || !t0.length) throw new Error(`rich render TEXTS failed for ${ls}`);
+}
+console.log("ok", n, "combinations + herk_cards + safe + Lemo TEXTS + rich shots");

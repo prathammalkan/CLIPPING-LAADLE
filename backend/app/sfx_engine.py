@@ -84,18 +84,19 @@ def hook_sfx_events(has_hook: bool = True, cut_times: list[float] | None = None)
 
 
 def motion_sfx_events(scenes: list[dict]) -> list[dict]:
-    """Generate beat-aligned SFX events for motion-graphics scenes."""
+    """Generate beat-aligned SFX events honoring Chief Showrunner per-scene SFX choreography."""
     evs: list[dict] = []
     t = 0.0
+    valid_kinds = {"whoosh", "pop", "thump", "ding", "click", "clack", "rumble"}
     for i, s in enumerate(scenes):
         dur = max(1.5, float(s.get("dur") or 4.0))
+        cue = str(s.get("sfx") or "").strip().lower()
+        if cue not in valid_kinds:
+            cue = "thump" if i == 0 else ("ding" if s.get("stat") else "pop")
         if i == 0:
-            evs.append({"t": 0.05, "kind": "thump", "gain": 0.50})
+            evs.append({"t": 0.04, "kind": cue if cue in ("thump", "rumble", "whoosh") else "thump", "gain": 0.48})
         else:
-            evs.append({"t": max(0.0, t - 0.08), "kind": "whoosh", "gain": 0.32, "dur": 0.40})
-        if s.get("stat"):
-            evs.append({"t": t + 0.22, "kind": "ding", "gain": 0.32})
-        else:
-            evs.append({"t": t + 0.20, "kind": "pop", "gain": 0.24})
+            evs.append({"t": max(0.0, t - 0.08), "kind": "whoosh", "gain": 0.30, "dur": 0.36})
+            evs.append({"t": t + 0.16, "kind": cue, "gain": 0.32 if cue in ("ding", "thump") else 0.24})
         t += dur
     return evs

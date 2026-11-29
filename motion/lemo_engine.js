@@ -44,8 +44,12 @@ function buildLemo({ title, scenes, cta_keyword, brand_handle, niche_name }, opt
     const o = {
       i, start: +cum.toFixed(3), dur: +d.toFixed(3),
       _words: Array.isArray(s._words) ? s._words : [],
+      _caption_words: Array.isArray(s._caption_words) ? s._caption_words : [],
       _speech_dur: Number(s._speech_dur) || 0,
+      shot_type: String(s.shot_type || ""),
       say: String(s.say || ""),
+      caption: String(s.caption || ""),
+      sfx: String(s.sfx || ""),
       kicker: String(s.kicker || ""), headline: String(s.headline || ""),
       body: String(s.body || ""), stat: String(s.stat || ""),
       stamp: String(s.stamp || ""),
@@ -186,11 +190,14 @@ function drawGoldWordCaption(text, cx, cy, maxW, fontSize, fontFam, sp, activeCo
   if (!words.length) return 0;
   const font = "800 " + fontSize + "px " + fontFam;
   const lines = wrapLines(text, maxW, font);
-  // Highlight only exact, speech-aligned text. Headline paraphrases stay neutral.
+  // Prefer voice-projected Hinglish _caption_words, then exact _words, before proportional timing
   const normalizeWord = w => String(w).toLocaleLowerCase().replace(/[^\\p{L}\\p{N}]/gu, "");
-  const speechWords = s._words || [];
-  const matching = speechWords.length === words.length && words.every((w, i) => normalizeWord(w) === normalizeWord(speechWords[i].w));
-  const activeIdx = matching
+  const capWords = Array.isArray(s._caption_words) && s._caption_words.length ? s._caption_words : [];
+  const rawSpeechWords = capWords.length ? capWords : (s._words || []);
+  const speechWords = rawSpeechWords.length === words.length ? rawSpeechWords : [];
+  const exactMatch = speechWords.length === words.length && words.every((w, i) => normalizeWord(w) === normalizeWord(speechWords[i].w));
+  const useTimed = exactMatch || (capWords.length === words.length);
+  const activeIdx = useTimed
     ? speechWords.findIndex(w => local >= w.s && local < w.e)
     : Math.floor(clamp(local / Math.max(0.5, s._speech_dur || s.dur || 3)) * words.length);
   const lineH = fontSize * 1.32;
@@ -235,7 +242,7 @@ function drawGoldWordCaption(text, cx, cy, maxW, fontSize, fontFam, sp, activeCo
         ctx.fillStyle = "#ffffff";
         ctx.fillText(w, x, y);
       } else {
-        ctx.fillStyle = "rgba(255, 255, 255, 0.68)";
+        ctx.fillStyle = "rgba(255, 255, 255, 0.72)";
         ctx.fillText(w, x, y);
       }
       x += ctx.measureText(wStr).width;
@@ -244,6 +251,150 @@ function drawGoldWordCaption(text, cx, cy, maxW, fontSize, fontFam, sp, activeCo
   });
   ctx.restore();
   return lines.length * lineH;
+}
+
+function drawKaraokePill(s, sp, local, ac, centerY, lightBg) {
+  const txt = String(s.caption || s.say || "").trim();
+  if (!txt) return 0;
+  const isHindiTxt = /[\\u0900-\\u097f]/.test(txt);
+  const fSize = Math.round((txt.length > 68 ? 30 : 34) * S);
+  const fFam = (isHindiTxt ? "CFHindi" : "CFBody") + ", sans-serif";
+  const font = "800 " + fSize + "px " + fFam;
+  const maxW = W - 180 * S;
+  const lines = wrapLines(txt, maxW, font).slice(0, 3);
+  const lineH = fSize * 1.32;
+  const boxH = Math.max(88 * S, lines.length * lineH + 34 * S);
+  const boxY = Math.min(H - 220 * S - boxH, Math.max(centerY - boxH / 2, H * 0.56));
+  const boxX = 64 * S, boxW = W - 128 * S;
+
+  ctx.save();
+  ctx.fillStyle = lightBg ? "rgba(17, 20, 26, 0.90)" : "rgba(8, 12, 22, 0.88)";
+  ctx.strokeStyle = ac + "88";
+  ctx.lineWidth = 2.5 * S;
+  ctx.beginPath(); ctx.roundRect(boxX, boxY, boxW, boxH, 22 * S); ctx.fill(); ctx.stroke();
+  const topLineY = boxY + (boxH - (lines.length - 1) * lineH) / 2;
+  drawGoldWordCaption(lines.join(" "), W / 2, topLineY, maxW, fSize, fFam, sp, ac || "#ffc700", "rgba(0,0,0,0.92)", s, local);
+  ctx.restore();
+  return boxH;
+}
+
+function drawShotVisual(s, idx, t, local, sp, bx, by, bw, bh, ac, fg, inkColor, cardBg) {
+  const stype = String(s.shot_type || "").toLowerCase();
+  const body = String(s.body || "").trim();
+  const darkInk = inkColor || "#f4f6f8";
+
+  ctx.save();
+  if (stype === "comparison") {
+    const parts = body.split(/\\s+vs\\s+|\\||->|⇄/i).map(x => x.trim()).filter(Boolean);
+    const leftTxt = parts[0] || "OLD APPROACH";
+    const rightTxt = parts[1] || (s.stat || "NEW TRUTH");
+    const colW = (bw - 44 * S) / 2;
+    const p1 = eo(clamp((local - 0.1) / 0.35));
+    const p2 = eo(clamp((local - 0.28) / 0.35));
+    // Left card (myth / before)
+    ctx.save(); ctx.globalAlpha *= p1;
+    ctx.fillStyle = "rgba(201,56,56,0.16)"; ctx.strokeStyle = "#c93838"; ctx.lineWidth = 3 * S;
+    ctx.beginPath(); ctx.roundRect(bx, by + 16 * S, colW, bh - 32 * S, 18 * S); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#c93838"; ctx.font = "800 " + Math.round(24 * S) + "px CFBody, sans-serif";
+    ctx.textAlign = "center"; ctx.fillText("BEFORE / MYTH", bx + colW / 2, by + 64 * S);
+    ctx.fillStyle = darkInk; ctx.font = "700 " + Math.round(30 * S) + "px CFBody, sans-serif";
+    wrapLines(leftTxt, colW - 36 * S, ctx.font).slice(0, 4).forEach((ln, li) => ctx.fillText(ln, bx + colW / 2, by + 145 * S + li * 42 * S));
+    ctx.restore();
+    // Right card (truth / after)
+    ctx.save(); ctx.globalAlpha *= p2;
+    const rx = bx + colW + 44 * S;
+    ctx.fillStyle = "rgba(58,143,92,0.18)"; ctx.strokeStyle = "#3a8f5c"; ctx.lineWidth = 3.5 * S;
+    ctx.beginPath(); ctx.roundRect(rx, by + 16 * S, colW, bh - 32 * S, 18 * S); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#3a8f5c"; ctx.font = "800 " + Math.round(24 * S) + "px CFBody, sans-serif";
+    ctx.textAlign = "center"; ctx.fillText("AFTER / TRUTH", rx + colW / 2, by + 64 * S);
+    ctx.fillStyle = darkInk; ctx.font = "700 " + Math.round(30 * S) + "px CFBody, sans-serif";
+    wrapLines(rightTxt, colW - 36 * S, ctx.font).slice(0, 4).forEach((ln, li) => ctx.fillText(ln, rx + colW / 2, by + 145 * S + li * 42 * S));
+    ctx.restore();
+    // VS Pill
+    ctx.fillStyle = ac; ctx.beginPath(); ctx.arc(bx + bw / 2, by + bh / 2, 34 * S, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#090a0f"; ctx.font = "900 " + Math.round(26 * S) + "px CFDisplay, sans-serif";
+    ctx.textAlign = "center"; ctx.fillText("VS", bx + bw / 2, by + bh / 2 + 9 * S);
+  } else if (stype === "diagram_flow") {
+    const nodes = body.split(/->|⇄|,/).map(x => x.trim()).filter(Boolean).slice(0, 3);
+    while (nodes.length < 3) nodes.push([s.kicker || "STEP 1", s.stat || "CORE", "IMPACT"][nodes.length]);
+    const gap = 34 * S, nw = (bw - gap * 2) / 3, nh = Math.min(240 * S, bh * 0.58), ny = by + (bh - nh) / 2;
+    nodes.forEach((lbl, ni) => {
+      const np = eo(clamp((local - 0.12 - ni * 0.18) / 0.32));
+      const nx = bx + ni * (nw + gap);
+      const isActive = Math.floor(sp * 3) === ni;
+      ctx.save(); ctx.globalAlpha *= np;
+      ctx.fillStyle = cardBg || "rgba(255,255,255,0.06)";
+      ctx.strokeStyle = isActive ? ac : darkInk + "55";
+      ctx.lineWidth = (isActive ? 5 : 2.5) * S;
+      ctx.beginPath(); ctx.roundRect(nx, ny, nw, nh, 18 * S); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = isActive ? ac : darkInk;
+      ctx.font = "800 " + Math.round(24 * S) + "px CFBody, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("0" + (ni + 1), nx + nw / 2, ny + 44 * S);
+      ctx.fillStyle = darkInk;
+      ctx.font = "700 " + Math.round(25 * S) + "px CFBody, sans-serif";
+      wrapLines(lbl.toUpperCase(), nw - 24 * S, ctx.font).slice(0, 3).forEach((ln, li) => ctx.fillText(ln, nx + nw / 2, ny + 102 * S + li * 34 * S));
+      if (ni < 2) {
+        ctx.strokeStyle = ac; ctx.lineWidth = 4 * S;
+        const ax1 = nx + nw + 4 * S, ax2 = nx + nw + gap - 4 * S, ay = ny + nh / 2;
+        ctx.beginPath(); ctx.moveTo(ax1, ay); ctx.lineTo(ax2, ay); ctx.stroke();
+      }
+      ctx.restore();
+    });
+  } else if (stype === "stat_counter") {
+    const cy = by + bh / 2, cx = bx + bw / 2, rad = Math.min(bw, bh) * 0.34;
+    const sweep = eo(clamp((local - 0.1) / 0.55));
+    ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+    ctx.strokeStyle = darkInk + "22"; ctx.lineWidth = 14 * S; ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx, cy, rad, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * 0.78 * sweep);
+    ctx.strokeStyle = ac; ctx.lineWidth = 14 * S; ctx.lineCap = "round"; ctx.stroke();
+    ctx.fillStyle = darkInk; ctx.font = "900 " + Math.round(78 * S) + "px CFImpact, CFDisplay, sans-serif";
+    ctx.textAlign = "center"; ctx.fillText(String(s.stat || s.kicker || (idx + 1) + "X").slice(0, 12), cx, cy + 16 * S);
+    if (body) {
+      ctx.fillStyle = darkInk + "cc"; ctx.font = "600 " + Math.round(28 * S) + "px CFBody, sans-serif";
+      ctx.fillText(body.slice(0, 44), cx, cy + 72 * S);
+    }
+  } else if (stype === "timeline") {
+    const steps = Math.min(5, CFG.scenes.length);
+    const padY = 48 * S, rowH = (bh - padY * 2) / Math.max(1, steps - 1);
+    ctx.strokeStyle = darkInk + "33"; ctx.lineWidth = 4 * S;
+    ctx.beginPath(); ctx.moveTo(bx + 70 * S, by + padY); ctx.lineTo(bx + 70 * S, by + bh - padY); ctx.stroke();
+    for (let si = 0; si < steps; si++) {
+      const sy = by + padY + si * rowH;
+      const active = si === idx;
+      ctx.fillStyle = active ? ac : (si < idx ? "#3a8f5c" : darkInk + "55");
+      ctx.beginPath(); ctx.arc(bx + 70 * S, sy, (active ? 18 : 11) * S, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = active ? darkInk : darkInk + "88";
+      ctx.font = (active ? "800 " : "600 ") + Math.round(28 * S) + "px CFBody, sans-serif";
+      ctx.textAlign = "left";
+      const lbl = (CFG.scenes[si] && (CFG.scenes[si].kicker || CFG.scenes[si].headline)) || ("Step " + (si + 1));
+      ctx.fillText((si + 1) + ". " + lbl.slice(0, 28), bx + 114 * S, sy + 9 * S);
+    }
+  } else if (stype === "code_terminal") {
+    ctx.fillStyle = "#0a0e1a"; ctx.strokeStyle = ac + "99"; ctx.lineWidth = 3 * S;
+    ctx.beginPath(); ctx.roundRect(bx + 12 * S, by + 18 * S, bw - 24 * S, bh - 36 * S, 16 * S); ctx.fill(); ctx.stroke();
+    ["#ef4444", "#f59e0b", "#22c55e"].forEach((dc, di) => {
+      ctx.fillStyle = dc; ctx.beginPath(); ctx.arc(bx + 46 * S + di * 28 * S, by + 50 * S, 8 * S, 0, Math.PI * 2); ctx.fill();
+    });
+    const cmd = body || s.headline || "run clipforge pipeline";
+    const visC = cmd.slice(0, Math.max(1, Math.ceil(cmd.length * clamp(sp * 1.5))));
+    ctx.fillStyle = "#38bdf8"; ctx.font = "700 " + Math.round(26 * S) + "px CFBody, monospace";
+    ctx.textAlign = "left";
+    ctx.fillText("$ " + visC.slice(0, 34) + (Math.floor(t * 4) % 2 ? "_" : ""), bx + 40 * S, by + 125 * S);
+    if (s.stat) {
+      ctx.fillStyle = "#4ade80";
+      ctx.fillText("=> RESULT: " + s.stat, bx + 40 * S, by + 195 * S);
+    }
+  } else {
+    // Dynamic callout / statement visual badge
+    const cy = by + bh * 0.48;
+    ctx.fillStyle = ac + "22";
+    ctx.beginPath(); ctx.arc(bx + bw / 2, cy, (110 + 10 * Math.sin(t * 2.5)) * S, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = darkInk; ctx.font = "700 " + Math.round(34 * S) + "px CFBody, sans-serif";
+    ctx.textAlign = "center";
+    wrapLines(body || s.headline, bw - 80 * S, ctx.font).slice(0, 4).forEach((ln, li) => ctx.fillText(ln, bx + bw / 2, cy - 34 * S + li * 48 * S));
+  }
+  ctx.restore();
 }
 
 // =========================================================================
@@ -861,40 +1012,33 @@ function renderReferenceStyle(t, idx, s, local, sp, enter, exit, alpha) {
 
       // Jargon Strikethrough Line (if kicker exists)
       if (s.kicker) {
-        ctx.fillStyle = "#364152"; ctx.font = "700 " + Math.round(38*S) + "px CFBody, sans-serif";
-        ctx.fillText(s.kicker, W/2, wy + 205*S);
+        ctx.fillStyle = "#364152"; ctx.font = "700 " + Math.round(36*S) + "px CFBody, sans-serif";
+        ctx.fillText(s.kicker, W/2, ulY + 62*S);
         const stW = Math.min(ww - 180*S, ctx.measureText(s.kicker).width + 60*S) * eo(clamp((local - 0.35)/0.45));
-        ctx.strokeStyle = "#c93838"; ctx.lineWidth = 10*S;
-        ctx.beginPath(); ctx.moveTo(W/2 - stW/2, wy + 194*S); ctx.lineTo(W/2 + stW/2, wy + 194*S); ctx.stroke();
+        ctx.strokeStyle = "#c93838"; ctx.lineWidth = 9*S;
+        ctx.beginPath(); ctx.moveTo(W/2 - stW/2, ulY + 52*S); ctx.lineTo(W/2 + stW/2, ulY + 52*S); ctx.stroke();
       }
-      // Simple 3-Node Green Arrow Analogy Diagram
-      const nodes = (s.body || "YOU -> BRIDGE -> RESULT").split(/->|⇄|,/).map(x => x.trim()).filter(Boolean).slice(0, 3);
-      while (nodes.length < 3) nodes.push(["YOU", s.stat || "API", "RESULT"][nodes.length]);
-      nodes.forEach((lbl, ni) => {
-        const nx = wx + 160*S + ni * ((ww - 320*S)/2), ny = wy + 430*S;
-        const np = eo(clamp((local - 0.25 - ni*0.22)/0.35));
-        ctx.save(); ctx.globalAlpha = alpha * np;
-        ctx.strokeStyle = ni === 1 ? "#3a8f5c" : "#1b1d1f"; ctx.lineWidth = 7*S;
-        if (ni < 2) {
-          ctx.beginPath(); ctx.arc(nx, ny - 54*S, 28*S, 0, Math.PI*2); ctx.stroke();
-          ctx.beginPath(); ctx.moveTo(nx, ny - 26*S); ctx.lineTo(nx, ny + 48*S);
-          ctx.moveTo(nx - 36*S, ny + 4*S); ctx.lineTo(nx + 36*S, ny + 4*S);
-          ctx.moveTo(nx, ny + 48*S); ctx.lineTo(nx - 28*S, ny + 96*S);
-          ctx.moveTo(nx, ny + 48*S); ctx.lineTo(nx + 28*S, ny + 96*S); ctx.stroke();
-        } else {
-          ctx.strokeRect(nx - 72*S, ny - 64*S, 144*S, 128*S);
-        }
-        ctx.fillStyle = ni === 1 ? "#3a8f5c" : "#1b1d1f";
-        ctx.font = "800 " + Math.round(30*S) + "px CFBody, sans-serif";
-        ctx.fillText(lbl.slice(0, 14).toUpperCase(), nx, ny + 150*S);
-        if (ni < 2) {
-          ctx.strokeStyle = "#3a8f5c"; ctx.lineWidth = 6*S;
-          const ax1 = nx + 70*S, ax2 = nx + ((ww - 320*S)/2) - 82*S;
-          ctx.beginPath(); ctx.moveTo(ax1, ny - 10*S); ctx.lineTo(ax2, ny - 10*S);
-          ctx.moveTo(ax2, ny + 26*S); ctx.lineTo(ax1, ny + 26*S); ctx.stroke();
-        }
-        ctx.restore();
-      });
+      const diagY = ulY + (s.kicker ? 96 : 36)*S;
+      const diagH = (wy + wh - 24*S) - diagY;
+      drawShotVisual(s, idx, t, local, sp, wx + 28*S, diagY, ww - 56*S, diagH, ac, "#1b1d1f", "#1b1d1f", "rgba(27,29,31,0.06)");
+    }
+
+    // Fill lower safe-stage cleanly with accent badge + Hinglish voice-locked Karaoke Pill
+    if (s.stamp) {
+      const stP = back(clamp((local - 0.2) / 0.38), 1.5);
+      ctx.save();
+      ctx.translate(W/2, wy + wh + 68*S);
+      ctx.scale(0.8 + 0.2*stP, 0.8 + 0.2*stP);
+      ctx.font = "800 " + Math.round(30*S) + "px CFHindi, CFBody, sans-serif";
+      const sw = Math.min(W - 180*S, ctx.measureText(s.stamp).width + 52*S);
+      ctx.fillStyle = ac; ctx.beginPath(); ctx.roundRect(-sw/2, -26*S, sw, 52*S, 26*S); ctx.fill();
+      ctx.fillStyle = "#171a1c"; ctx.textAlign = "center"; ctx.fillText(s.stamp, 0, 10*S);
+      ctx.restore();
+    }
+    if (s.caption && s.caption.toLowerCase() !== String(s.headline || "").toLowerCase()) {
+      drawKaraokePill(s, sp, local, ac, wy + wh + 250*S, false);
+    } else if (s.say && !isHindi) {
+      drawKaraokePill(s, sp, local, ac, wy + wh + 250*S, false);
     }
     ctx.restore();
     return;
@@ -1002,8 +1146,9 @@ function renderReferenceStyle(t, idx, s, local, sp, enter, exit, alpha) {
     ctx.save();
     ctx.globalAlpha = alpha;
 
-    // 2. Top-Left Glowing Watermark Pill
-    const wmText = CFG.brand_handle ? "@" + CFG.brand_handle.replace(/^@/, "") : "• TechSupport •";
+    // 2. Top-Left Glowing Brand / Genre Pill
+    const rawHandle = CFG.brand_handle ? "@" + String(CFG.brand_handle).replace(/^@/, "") : "";
+    const wmText = rawHandle || (s.stamp ? String(s.stamp).slice(0, 18) : "VISUAL BRIEF");
     ctx.save();
     ctx.fillStyle = "rgba(10, 24, 46, 0.85)";
     ctx.strokeStyle = "rgba(0, 242, 254, 0.55)";
@@ -1033,7 +1178,7 @@ function renderReferenceStyle(t, idx, s, local, sp, enter, exit, alpha) {
     // 4. Top-Center Category / Step Pill Badge
     const kickerStr = String(s.kicker || "").toLowerCase();
     const badgeColor = idx === 0 ? "#ffc107" : (kickerStr.includes("ping") || kickerStr.includes("alert")) ? "#ff3b56" : isLast ? "#00ff9d" : "#00e5ff";
-    const badgeText = (s.kicker || (idx === 0 ? "CISCO PACKET TRACER" : isLast ? "PRACTICE LAB" : "STEP " + idx)).toUpperCase();
+    const badgeText = (s.kicker || (idx === 0 ? "KEY INSIGHT" : isLast ? "TAKEAWAY" : "BEAT " + (idx + 1))).toUpperCase();
     ctx.save();
     ctx.font = "800 " + Math.round(24*S) + "px CFBody, sans-serif";
     const bTw = ctx.measureText(badgeText).width + 48*S;
@@ -1069,8 +1214,8 @@ function renderReferenceStyle(t, idx, s, local, sp, enter, exit, alpha) {
     const kLower = (s.kicker || "").toLowerCase();
     const sayLower = (s.say || "").toLowerCase();
     const fullText = ((CFG.title || "") + " " + hLower + " " + bLower + " " + kLower + " " + sayLower).toLowerCase();
-    const isBurp = fullText.includes("burp") || fullText.includes("proxy") || fullText.includes("repeater") || fullText.includes("tamper") || fullText.includes("sqli");
-    const isCisco = fullText.includes("cisco") || fullText.includes("packet tracer") || fullText.includes("packet-tracer") || fullText.includes("switch") || fullText.includes("topology") || fullText.includes("ping");
+    const isBurp = fullText.includes("burp suite") || fullText.includes("burp proxy");
+    const isCisco = fullText.includes("cisco") || fullText.includes("packet tracer") || fullText.includes("packet-tracer");
 
     if (im) {
       ctx.save();
@@ -1760,20 +1905,12 @@ function renderReferenceStyle(t, idx, s, local, sp, enter, exit, alpha) {
         ctx.fillText("✓ PING VERIFIED • ZERO PACKET LOSS", cardX + 64*S, cardY + 535*S);
       }
     } else {
-      // General Tech Topic Modular Cards
-      ctx.fillStyle = "rgba(0, 242, 254, 0.12)"; ctx.fillRect(cardX, cardY, cardW, 64*S);
-      ctx.fillStyle = "#00f2fe"; ctx.font = "800 " + Math.round(22*S) + "px CFBody, sans-serif";
-      ctx.textAlign = "left"; ctx.fillText("⚡ " + (s.headline || "CODE SIMULATION & DEMO").toUpperCase(), cardX + 28*S, cardY + 41*S);
-
-      ctx.fillStyle = "#050d1a"; ctx.fillRect(cardX + 16*S, cardY + 80*S, cardW - 32*S, cardH - 110*S);
-      ctx.fillStyle = "#94a3b8"; ctx.font = "500 " + Math.round(20*S) + "px CFBody, monospace";
-      ctx.fillText("> Executing step " + (idx + 1) + " of " + CFG.scenes.length + "...", cardX + 40*S, cardY + 140*S);
-      ctx.fillStyle = "#00ff9d"; ctx.font = "700 " + Math.round(22*S) + "px CFBody, sans-serif";
-      ctx.fillText(s.body || s.headline || "Processing command pipeline...", cardX + 40*S, cardY + 200*S);
+      // Dynamic choreographed visual (flowcharts, comparison cards, stat counters, terminals, timelines)
+      drawShotVisual(s, idx, t, local, sp, cardX + 20*S, cardY + 22*S, cardW - 40*S, cardH - 44*S, "#00f2fe", "#ffffff", "#f8fafc", "rgba(12, 24, 48, 0.92)");
     }
 
     // 7. Lower-Third Subtitle Bar (Frosted Glass Pill + Word-for-Word Audio Captions)
-    const sayText = s.say || s.body || s.headline || "";
+    const sayText = s.caption || s.say || s.body || s.headline || "";
     const capFont = "800 " + Math.round(34*S) + "px CFBody, sans-serif";
     const capLines = wrapLines(sayText, W - 200*S, capFont);
     const capBoxH = Math.max(105*S, capLines.length * 48*S + 42*S);
@@ -1809,8 +1946,8 @@ function drawBackdrop(t, scIdx, p, sDur, s) {
   const im = s && s.image_url ? IMGS[s.image_url] : null;
   if (im) {
     drawCoverImage(im, 0, 0, W, H, sp, s.camera_move);
-    const isLight = k === "swiss" || k === "whiteboard" || k === "risograph";
-    ctx.fillStyle = isLight ? "rgba(248,244,234,0.72)" : "rgba(6,8,14,0.62)";
+    const isLight = k === "swiss" || k === "whiteboard" || k === "risograph" || k === "vox_paper";
+    ctx.fillStyle = isLight ? "rgba(244,238,224,0.84)" : "rgba(6,8,14,0.62)";
     ctx.fillRect(0, 0, W, H);
   }
 
@@ -1921,7 +2058,7 @@ function drawBackdrop(t, scIdx, p, sDur, s) {
     ctx.fillRect(-45*S, -14*S, 90*S, 28*S);
     ctx.restore();
     ctx.fillStyle = ac;
-    ctx.fillRect(80*S, 130*S, 260*S * eo(sp / 0.35), 18*S);
+    ctx.fillRect(140*S, 94*S, 240*S * eo(sp / 0.35), 10*S);
   }
 
   ctx.fillStyle = ac;
@@ -1992,15 +2129,21 @@ window.render = function(t) {
   ctx.globalAlpha = alpha;
   const k = CFG.key, ac = CFG.accent, fg = CFG.fg;
   const padX = 92 * S, maxW = W - padX * 2;
-  const safeTop = 250 * S, safeBot = H - 250 * S, maxH = safeBot - safeTop;
+  const stype = String(s.shot_type || "").toLowerCase();
+  const hasCapPill = Boolean(s.caption && s.caption.toLowerCase() !== String(s.headline || "").toLowerCase());
+  const isVisualShot = ["comparison", "diagram_flow", "stat_counter", "timeline", "code_terminal"].includes(stype);
+  const safeTop = (isVisualShot ? 190 : 240) * S;
+  const safeBot = H - (hasCapPill ? 390 : 250) * S;
+  const maxH = safeBot - safeTop;
+  const im = s.image_url ? IMGS[s.image_url] : null;
 
   const isHindi = /[\\u0900-\\u097f]/.test(s.headline + s.body + s.kicker);
   const headFontFam = isHindi ? "CFHindi, sans-serif" : (k === "editorial" ? "CFSerif, serif" : k === "crt" ? "monospace" : k === "vox_paper" ? "CFImpact, CFDisplay, sans-serif" : "CFDisplay, CFBold, sans-serif");
   const bodyFontFam = isHindi ? "CFHindi, sans-serif" : "CFBody, sans-serif";
   const headText = (k === "swiss" || k === "crt" || k === "blueprint" || k === "vox_paper") && !isHindi ? s.headline.toUpperCase() : s.headline;
 
-  let statSize = Math.round(210 * S);
-  if (s.stat) {
+  let statSize = Math.round((isVisualShot ? 130 : 200) * S);
+  if (s.stat && stype !== "stat_counter") {
     while (statSize > 64 * S) {
       ctx.font = "900 " + statSize + "px CFImpact, CFDisplay, sans-serif";
       if (ctx.measureText(s.stat).width <= maxW) break;
@@ -2008,51 +2151,53 @@ window.render = function(t) {
     }
   }
 
-  let headSize = Math.round((headText.length > 42 ? 82 : 100) * S);
-  let bodySize = Math.round(46 * S);
+  let headSize = Math.round((isVisualShot ? 74 : (headText.length > 42 ? 80 : 96)) * S);
+  let bodySize = Math.round(44 * S);
   let headFont, headLines, bodyFont, bodyLines, totalBlockH;
+  const visStageH = isVisualShot ? Math.round(460 * S) : 0;
   for (let tries = 0; tries < 14; tries++) {
     headFont = "800 " + headSize + "px " + headFontFam;
     headLines = wrapLines(headText, maxW, headFont);
     bodyFont = "500 " + bodySize + "px " + bodyFontFam;
-    bodyLines = wrapLines(s.body, maxW, bodyFont);
+    bodyLines = (isVisualShot || !s.body) ? [] : wrapLines(s.body, maxW, bodyFont);
     totalBlockH =
-      (s.kicker ? 86 * S : 0) +
-      (s.stat ? statSize * 1.15 : 0) +
-      headLines.length * headSize * 1.15 + 34 * S +
-      bodyLines.length * bodySize * 1.38;
+      (s.kicker ? 82 * S : 0) +
+      (s.stat && stype !== "stat_counter" ? statSize * 1.12 : 0) +
+      headLines.length * headSize * 1.15 + 30 * S +
+      bodyLines.length * bodySize * 1.38 +
+      visStageH;
     const hTooWide = maxLineW(headLines, headFont) > maxW;
-    const bTooWide = maxLineW(bodyLines, bodyFont) > maxW;
+    const bTooWide = bodyLines.length ? maxLineW(bodyLines, bodyFont) > maxW : false;
     if (!hTooWide && !bTooWide && totalBlockH <= maxH) break;
-    if (headSize <= 44 * S && !hTooWide && !bTooWide) break;
-    if (hTooWide || totalBlockH > maxH) headSize = Math.max(Math.round(38 * S), Math.round(headSize * 0.88));
+    if (headSize <= 42 * S && !hTooWide && !bTooWide) break;
+    if (hTooWide || totalBlockH > maxH) headSize = Math.max(Math.round(36 * S), Math.round(headSize * 0.88));
     if (bTooWide || totalBlockH > maxH) bodySize = Math.max(Math.round(26 * S), Math.round(bodySize * 0.90));
   }
 
-  const floatY = Math.sin(local * 1.9) * 5 * S;
-  let y = Math.max(safeTop, safeTop + (maxH - totalBlockH) * 0.42) + floatY;
+  const floatY = Math.sin(local * 1.9) * 4 * S;
+  let y = Math.max(safeTop, safeTop + Math.max(0, (maxH - totalBlockH) * (isVisualShot ? 0.25 : 0.40))) + floatY;
 
   if (s.kicker) {
     const kp = eo(clamp((local - 0.05) / 0.35));
     ctx.save(); ctx.translate(0, (1 - kp) * -32 * S);
     const kTxt = (k === "crt" ? "> " : "") + s.kicker.toUpperCase();
-    let kSize = Math.round(36 * S);
+    let kSize = Math.round(34 * S);
     ctx.font = "800 " + kSize + "px " + (isHindi ? "CFHindi" : "CFBody") + ", sans-serif";
     while (kSize > 20 * S && ctx.measureText(kTxt).width + 44 * S > maxW) {
       kSize -= Math.round(3 * S);
       ctx.font = "800 " + kSize + "px " + (isHindi ? "CFHindi" : "CFBody") + ", sans-serif";
     }
     const kw = Math.min(maxW, ctx.measureText(kTxt).width + 44 * S);
-    if (k === "swiss" || k === "keynote" || k === "investigation" || k === "risograph") {
-      ctx.fillStyle = ac; ctx.beginPath(); ctx.roundRect(padX, y, kw, 62 * S, 10 * S); ctx.fill();
-      ctx.fillStyle = "#ffffff"; ctx.fillText(kTxt, padX + 22 * S, y + 43 * S);
+    if (k === "swiss" || k === "keynote" || k === "investigation" || k === "risograph" || k === "vox_paper") {
+      ctx.fillStyle = ac; ctx.beginPath(); ctx.roundRect(padX, y, kw, 58 * S, 10 * S); ctx.fill();
+      ctx.fillStyle = k === "vox_paper" ? "#111111" : "#ffffff"; ctx.fillText(kTxt, padX + 22 * S, y + 40 * S);
     } else {
-      ctx.fillStyle = ac; ctx.fillText(kTxt, padX, y + 42 * S);
+      ctx.fillStyle = ac; ctx.fillText(kTxt, padX, y + 40 * S);
     }
-    ctx.restore(); y += 88 * S;
+    ctx.restore(); y += 80 * S;
   }
 
-  if (s.stat) {
+  if (s.stat && stype !== "stat_counter") {
     const sp2 = back(clamp((local - 0.12) / 0.48), 1.6);
     ctx.save(); ctx.font = "900 " + statSize + "px CFImpact, CFDisplay, sans-serif";
     ctx.translate(padX, y + statSize * 0.88);
@@ -2060,7 +2205,7 @@ window.render = function(t) {
     if (k === "risograph") { ctx.fillStyle = "#1c244b55"; ctx.fillText(s.stat, 10*S, 10*S); }
     if (k === "keynote" || k === "crt") { ctx.shadowColor = ac; ctx.shadowBlur = 36 * S; }
     ctx.fillStyle = ac; ctx.fillText(s.stat, 0, 0);
-    ctx.restore(); y += statSize * 1.15;
+    ctx.restore(); y += statSize * 1.12;
   }
 
   const lineH = headSize * 1.15;
@@ -2073,17 +2218,12 @@ window.render = function(t) {
       ctx.beginPath(); ctx.rect(padX - 10*S, ly - headSize, maxW + 20*S, lineH + 16*S); ctx.clip();
       ctx.translate(0, (1 - lp) * lineH);
     } else {
-      ctx.globalAlpha = alpha * lp; ctx.translate(0, (1 - lp) * 44 * S);
+      ctx.globalAlpha = alpha * lp; ctx.translate(0, (1 - lp) * 40 * S);
     }
     if (k === "investigation" && li === headLines.length - 1) {
       const mw = ctx.measureText(ln).width;
       ctx.fillStyle = ac + "dd";
       ctx.fillRect(padX - 8*S, ly - headSize * 0.86, mw * eo(clamp((local - 0.45)/0.35)) + 16*S, headSize * 1.04);
-    }
-    if (k === "whiteboard" && li === headLines.length - 1) {
-      const mw = ctx.measureText(ln).width;
-      ctx.strokeStyle = ac; ctx.lineWidth = 14 * S; ctx.lineCap = "round";
-      ctx.beginPath(); ctx.moveTo(padX, ly + 18*S); ctx.lineTo(padX + mw * eo(clamp((local - 0.5)/0.35)), ly + 12*S); ctx.stroke();
     }
     if (k === "crt") {
       ctx.fillStyle = "rgba(255,40,80,0.45)"; ctx.fillText(ln, padX - 4*S, ly);
@@ -2092,14 +2232,34 @@ window.render = function(t) {
     ctx.fillStyle = fg; ctx.fillText(ln, padX, ly);
     ctx.restore();
   });
-  y += headLines.length * lineH + 28 * S;
+  y += headLines.length * lineH + 22 * S;
 
-  if (bodyLines.length) {
+  if (isVisualShot) {
+    const stageCardBg = k === "vox_paper" ? "#ffffff" : k === "blueprint" ? "rgba(6,26,48,0.8)" : "rgba(255,255,255,0.06)";
+    drawShotVisual(s, idx, t, local, sp, padX, y, maxW, visStageH - 20*S, ac, fg, fg, stageCardBg);
+  } else if (bodyLines.length) {
     const bp = eo(clamp((local - 0.42) / 0.42));
     ctx.save(); ctx.globalAlpha = alpha * bp * 0.9; ctx.translate(0, (1 - bp) * 28 * S);
     ctx.font = bodyFont; ctx.fillStyle = fg;
     bodyLines.forEach((ln, bi) => ctx.fillText(ln, padX, y + bi * (bodySize * 1.38)));
     ctx.restore();
+  }
+
+  if (s.stamp) {
+    const stP = back(clamp((local - 0.25) / 0.35), 1.5);
+    ctx.save();
+    ctx.translate(padX + 12*S, 148 * S);
+    ctx.scale(0.85 + 0.15 * stP, 0.85 + 0.15 * stP);
+    ctx.font = "800 " + Math.round(28 * S) + "px CFHindi, CFBody, sans-serif";
+    const sw = Math.min(maxW * 0.6, ctx.measureText(s.stamp).width + 40 * S);
+    ctx.fillStyle = ac + "28"; ctx.strokeStyle = ac; ctx.lineWidth = 2.5 * S;
+    ctx.beginPath(); ctx.roundRect(0, -24*S, sw, 48*S, 12*S); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = ac; ctx.fillText(s.stamp, 20*S, 10*S);
+    ctx.restore();
+  }
+
+  if (hasCapPill) {
+    drawKaraokePill(s, sp, local, ac, H * 0.79, !["keynote", "investigation", "blueprint", "crt", "editorial"].includes(k));
   }
 
   ctx.globalAlpha = 0.65;

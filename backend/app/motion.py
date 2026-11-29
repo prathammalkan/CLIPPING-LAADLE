@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -38,11 +39,14 @@ def PROJ(pid: str) -> Path:
 
 
 LANG_NOTE = {
-    "hinglish": "All on-screen text AND 'say' voice-over lines MUST be in punchy, natural conversational Hinglish (Hindi written in English alphabet, e.g. 'Chalo aaj Burp Suite se web traffic intercept karna seekhte hain'). 'say' must match the exact spoken words so captions and speech are 100% identical word-for-word.",
-    "hindi": "All text in Hindi (Devanagari), 'say' also Devanagari.",
-    "english": "All text in crisp English, 'say' in English.",
+    "hindi_hinglish": "Write 'say' in natural spoken Hindi Devanagari (using Latin spelling ONLY for English tech words like Dark Mode, API, OLED) AND write 'caption' as the exact 1-to-1 Roman Hinglish display line matching the Hindi speech.",
+    "hinglish": "Write 'caption' and 'say' in natural conversational Hinglish (Roman script) and also include 'say_tts' in clean Devanagari phonetics so Indian Hindi TTS pronounces Hindi words naturally.",
+    "hindi": "All text, 'say', and 'caption' in crisp conversational Hindi (Devanagari).",
+    "english": "All text, 'say', and 'caption' in crisp punchy English.",
 }
 EDGE_VOICES = {
+    ("hindi_hinglish", "male"): "hi-IN-MadhurNeural",
+    ("hindi_hinglish", "female"): "hi-IN-SwaraNeural",
     ("hinglish", "male"): "hi-IN-MadhurNeural",
     ("hinglish", "female"): "hi-IN-SwaraNeural",
     ("hindi", "male"): "hi-IN-MadhurNeural",
@@ -94,26 +98,41 @@ def normalize(scenes: list[dict], target: float) -> list[dict]:
 
 
 def gen_script(brief: str, dur: int, lang: str, tone: str, mode: str = "brief", feedback: str = "", prev: dict | None = None) -> dict:
-    n = max(3, min(14, round(dur / 4.5)))
+    n = max(4, min(14, round(dur / 4.2)))
     mode_rule = (
         "The user provided their OWN SCRIPT / GUIDE below. Preserve their exact key points, numbers, facts, and narrative order — "
-        "do NOT invent unrelated claims; split it cleanly into punchy motion-graphic scenes."
+        "do NOT invent unrelated claims; split it cleanly into punchy choreographed motion-graphic scenes."
         if mode == "script"
-        else "Write an original high-retention motion-graphics reel script from the topic brief."
+        else "Act as Chief Motion Choreographer: research real facts/mechanisms and write an original high-retention motion-graphics reel."
     )
-    p = f"""You are a motion-graphics reel director. {mode_rule}
+    p = f"""You are the Chief Motion-Graphics Director & Choreographer. {mode_rule}
 Input: {brief}
-Total length: {dur} seconds. Tone: {tone}. {LANG_NOTE.get(lang, LANG_NOTE['english'])}
-Make about {n} scenes. Scene 1 = scroll-stopping hook (bold claim, question, or shock stat). Last scene = clear CTA.
-One sharp visual idea per scene. Each scene:
-{{"kicker":"max 3 words or empty","headline":"max 9 punchy words","body":"max 18 words or empty","stat":"a big number/word or empty","dur":seconds,"say":"voice-over line fitting dur at ~2.2 words/sec"}}
-Durations must sum to {dur}.
+Total length: {dur} seconds across ~{n} varied beats. Tone: {tone}. {LANG_NOTE.get(lang, LANG_NOTE['english'])}
+Scene 0 MUST open mid-tension / bold contrast hook (never generic "Aaj hum baat karenge"). Final scene = clear CTA payoff.
+Vary `shot_type` across consecutive scenes: "hero_art", "comparison", "diagram_flow" (put `A -> B -> C` in body), "stat_counter", "code_terminal", "timeline", "kinetic_statement", "cta_funnel".
+Each scene:
+{{"shot_type":"...","kicker":"max 3 words","headline":"3-7 punchy words","body":"optional concise proof or `A -> B -> C` flow (max 15 words)","stat":"hero stat or empty","stamp":"1-2 word Devanagari/impact badge or empty","dur":seconds,"say":"clean Hindi Devanagari speech (or English)","say_tts":"optional Devanagari phonetic speech if `say` is Roman Hinglish","caption":"1-to-1 Hinglish/target display subtitle matching `say`","visual_direction":"9:16 art prompt with ZERO text inside image","camera":"zoom_in|zoom_out|pan_left|pan_right|float","sfx":"thump|whoosh|ding|pop|click|rumble"}}
+Durations must sum to {dur}. Keep spoken line ~2.3 words/sec so TTS breathes naturally.
 {('Previous script: ' + json.dumps(prev, ensure_ascii=False) + chr(10) + 'Revise with feedback: ' + feedback) if feedback else ''}
-Return ONLY JSON: {{"title":str,"scenes":[...]}}"""
+Return ONLY valid JSON: {{"title":str,"hook":str,"scenes":[...]}}"""
     r = llm.ask_json(p)
     if not isinstance(r, dict):
         raise RuntimeError("AI returned invalid script JSON")
-    r["scenes"] = normalize(r.get("scenes") or [], dur)
+    scenes = normalize(r.get("scenes") or [], dur)
+    for idx, s in enumerate(scenes):
+        if lang in ("hindi_hinglish", "hinglish"):
+            say_v = str(s.get("say") or "")
+            cap_v = str(s.get("caption") or "")
+            if not cap_v:
+                s["caption"] = roman.to_roman(say_v) if roman.has_devanagari(say_v) else say_v
+            elif roman.has_devanagari(cap_v):
+                s["caption"] = roman.to_roman(cap_v)
+            if roman.has_devanagari(str(s.get("headline") or "")):
+                s["headline"] = roman.to_roman(str(s["headline"]))
+        s.setdefault("caption", str(s.get("say") or s.get("headline") or ""))
+        s.setdefault("visual_prompt", str(s.get("visual_direction") or s.get("headline") or ""))
+        s.setdefault("camera_move", str(s.get("camera") or ("zoom_in" if idx % 2 == 0 else "pan_right")))
+    r["scenes"] = scenes
     return r
 
 
@@ -485,6 +504,39 @@ def _trim_trailing_silence(src_audio: Path, dst_wav: Path) -> float:
     return ffprobe_duration(dst_wav)
 
 
+def _clean_tts_text(text: str) -> str:
+    """Strip markdown, stage brackets, emoji glyphs, and excess whitespace that disturb WordBoundary alignment."""
+    s = re.sub(r"\[[^\]]{1,24}\]", " ", str(text or ""))
+    s = re.sub(r"[*_`~#]+", "", s)
+    s = re.sub(r"[\U00010000-\U0010ffff]+", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _project_caption_words(wb: list[dict], display_text: str, speech_dur: float) -> list[dict]:
+    """Project spoken WordBoundary timestamps cleanly onto display tokens (e.g. Devanagari Hindi -> Hinglish captions)."""
+    disp_tokens = [tok for tok in str(display_text or "").split() if tok]
+    if not disp_tokens or speech_dur <= 0.05:
+        return []
+    if len(wb) == len(disp_tokens) and wb:
+        return [
+            {"w": tok, "s": round(float(wb[k]["s"]), 3), "e": round(max(float(wb[k]["s"]) + 0.05, float(wb[k]["e"])), 3)}
+            for k, tok in enumerate(disp_tokens)
+        ]
+    t0 = float(wb[0]["s"]) if wb else 0.0
+    t1 = float(wb[-1]["e"]) if wb else speech_dur
+    span = max(0.25, t1 - t0)
+    weights = [max(2, len(re.sub(r"[^\w\u0900-\u097f]", "", tok)) + 1) for tok in disp_tokens]
+    total_w = float(sum(weights)) or float(len(disp_tokens))
+    out: list[dict] = []
+    acc = 0.0
+    for tok, wt in zip(disp_tokens, weights):
+        s_t = t0 + (acc / total_w) * span
+        acc += wt
+        e_t = t0 + (acc / total_w) * span
+        out.append({"w": tok, "s": round(s_t, 3), "e": round(max(s_t + 0.06, e_t), 3)})
+    return out
+
+
 async def _edge_tts_with_words(text: str, voice: str, out_mp3: Path, rate: str = "+0%") -> list[dict]:
     """Synthesize Edge-TTS audio AND capture exact millisecond WordBoundary timestamps for syllable-locked captions!"""
     import edge_tts
@@ -530,62 +582,85 @@ def _voicestudio_scene(text: str, voice_id: str, out_wav: Path) -> bool:
 
 
 def make_audio_into(pr: dict, scenes: list[dict], out_dir: Path, include_sfx: bool = True, tight_pacing: bool = True) -> tuple[Path | None, list[dict]]:
-    """Build voice-over (VoiceStudio -> Kokoro ONNX -> Hindi-safe Edge-TTS with WordBoundary timings) + procedural SFX at -14 LUFS.
+    """Build voice-over (VoiceStudio -> Kokoro ONNX -> Hindi-safe Edge-TTS with WordBoundary->Hinglish projection) + procedural SFX at -14 LUFS.
     When tight_pacing=True, tightens each spoken scene's duration to actual speech + 0.24s breath (ZERO dead silence!)."""
     out_dir.mkdir(parents=True, exist_ok=True)
     voice_out = None
     gender = str(pr.get("gender") or "male")
     lang = pr.get("lang", "english")
+    voice_spec = pr.get("voice_spec") or {}
+    base_rate = str(voice_spec.get("rate") or "+4%")
+    if not re.fullmatch(r"[+-]\d{1,2}%", base_rate):
+        base_rate = "+4%"
 
     if pr.get("voice"):
         parts = []
-        has_deva = any(roman.has_devanagari(str(s.get("say") or s.get("headline") or "")) for s in scenes)
+        has_deva = any(roman.has_devanagari(str(s.get("say_tts") or s.get("say") or s.get("headline") or "")) for s in scenes)
         vs_voice = gender.split(":", 1)[1] if gender.startswith("voicestudio:") else None
         use_voicestudio = bool(vs_voice and (os.getenv("VOICESTUDIO_URL") or "").strip())
         use_kokoro = (not use_voicestudio) and (gender in KOKORO_VOICES) and (lang == "english") and not has_deva and (find_kokoro_files() is not None)
 
         edge_gender = "female" if "female" in gender or "warm" in gender else "male"
-        edge_voice = EDGE_VOICES.get((lang, edge_gender), "hi-IN-MadhurNeural" if has_deva else "en-IN-PrabhatNeural")
+        if not has_deva and lang == "hinglish":
+            # Use Indian English neural prosody when pure Roman text has no Devanagari phonetics so Latin words are never butchered
+            edge_voice = EDGE_VOICES[("english", edge_gender)]
+        else:
+            edge_voice = EDGE_VOICES.get((lang, edge_gender), "hi-IN-MadhurNeural" if has_deva else "en-IN-PrabhatNeural")
 
         async def _edge_scene(i: int, s: dict, clean_f: Path) -> Path:
             raw_mp3 = out_dir / f"v{i}_raw.mp3"
-            text = (s.get("say") or s.get("headline") or "").strip()
+            text = _clean_tts_text(s.get("say_tts") or s.get("say") or s.get("headline") or "")
+            cap_disp = str(s.get("caption") or s.get("say") or s.get("headline") or "").strip()
             if not text or not any(ch.isalnum() for ch in text):
                 _make_silence_wav(clean_f, float(s.get("dur") or 2.0))
                 s["_speech_dur"] = 0.0
                 s["_words"] = []
+                s["_caption_words"] = []
                 return clean_f
-            try:
-                wb = await _edge_tts_with_words(text, edge_voice, raw_mp3, rate="+4%")
-                if not raw_mp3.exists() or raw_mp3.stat().st_size < 100:
-                    raise RuntimeError("Empty Edge-TTS output")
-                a = _trim_trailing_silence(raw_mp3, clean_f)
-                if a > max(float(s.get("dur") or 4.0) + 2.0, 8.5):
-                    pct = min(28, int((a / max(float(s.get("dur") or 4.0), 1.5) - 1) * 100) + 4)
-                    wb = await _edge_tts_with_words(text, edge_voice, raw_mp3, rate=f"+{pct}%")
+            last_tts_err = None
+            for attempt in range(3):
+                try:
+                    scene_voice = ("hi-IN-SwaraNeural" if edge_gender == "female" else "hi-IN-MadhurNeural") if roman.has_devanagari(text) else edge_voice
+                    wb = await _edge_tts_with_words(text, scene_voice, raw_mp3, rate=base_rate)
+                    if not raw_mp3.exists() or raw_mp3.stat().st_size < 100:
+                        raise RuntimeError("Empty Edge-TTS output")
                     a = _trim_trailing_silence(raw_mp3, clean_f)
-                for w in wb:
-                    w["s"] = min(w["s"], max(0.0, a - 0.06))
-                    w["e"] = min(max(w["e"], w["s"] + 0.05), a)
-                s["_speech_dur"] = round(a, 3)
-                s["_words"] = wb
-                s["dur"] = round(max(1.25 if tight_pacing else float(s.get("dur") or 2.0), a + 0.24), 2)
-                return clean_f
-            except Exception:
-                _make_silence_wav(clean_f, float(s.get("dur") or 2.0))
-                s["_speech_dur"] = 0.0
-                s["_words"] = []
-                return clean_f
+                    if a > max(float(s.get("dur") or 4.0) + 2.0, 8.5):
+                        pct = min(28, int((a / max(float(s.get("dur") or 4.0), 1.5) - 1) * 100) + 4)
+                        wb = await _edge_tts_with_words(text, scene_voice, raw_mp3, rate=f"+{pct}%")
+                        a = _trim_trailing_silence(raw_mp3, clean_f)
+                    for w in wb:
+                        w["s"] = min(w["s"], max(0.0, a - 0.06))
+                        w["e"] = min(max(w["e"], w["s"] + 0.05), a)
+                    cap_wb = _project_caption_words(wb, cap_disp, a)
+                    s["_speech_dur"] = round(a, 3)
+                    s["_words"] = cap_wb if cap_wb else wb
+                    s["_caption_words"] = cap_wb
+                    s["dur"] = round(max(1.25 if tight_pacing else float(s.get("dur") or 2.0), a + 0.24), 2)
+                    return clean_f
+                except Exception as exc:
+                    last_tts_err = exc
+                    await asyncio.sleep(0.55 * (attempt + 1))
+
+            _make_silence_wav(clean_f, float(s.get("dur") or 2.0))
+            s["_speech_dur"] = 0.0
+            s["_tts_error"] = str(last_tts_err)[:120] if last_tts_err else "tts_failed"
+            s["_words"] = []
+            s["_caption_words"] = []
+            return clean_f
 
         if use_voicestudio:
             for i, s in enumerate(scenes):
                 raw_f = out_dir / f"v{i}_raw.wav"
                 clean_f = out_dir / f"v{i}.wav"
-                text = (s.get("say") or s.get("headline") or "").strip()
+                text = _clean_tts_text(s.get("say_tts") or s.get("say") or s.get("headline") or "")
+                cap_disp = str(s.get("caption") or s.get("say") or s.get("headline") or "").strip()
                 if text and any(ch.isalnum() for ch in text) and _voicestudio_scene(text, vs_voice or "alloy", raw_f):
                     a = _trim_trailing_silence(raw_f, clean_f)
+                    cap_wb = _project_caption_words([], cap_disp, a)
                     s["_speech_dur"] = round(a, 3)
-                    s["_words"] = []
+                    s["_words"] = cap_wb
+                    s["_caption_words"] = cap_wb
                     s["dur"] = round(max(1.25 if tight_pacing else float(s.get("dur") or 2.0), a + 0.24), 2)
                 else:
                     asyncio.run(_edge_scene(i, s, clean_f))
@@ -595,11 +670,13 @@ def make_audio_into(pr: dict, scenes: list[dict], out_dir: Path, include_sfx: bo
             for i, s in enumerate(scenes):
                 raw_f = out_dir / f"v{i}_raw.wav"
                 clean_f = out_dir / f"v{i}.wav"
-                text = (s.get("say") or s.get("headline") or "").strip()
+                text = _clean_tts_text(s.get("say") or s.get("headline") or "")
+                cap_disp = str(s.get("caption") or text).strip()
                 if not text or not any(ch.isalnum() for ch in text):
                     _make_silence_wav(clean_f, float(s.get("dur") or 2.0))
                     s["_speech_dur"] = 0.0
                     s["_words"] = []
+                    s["_caption_words"] = []
                 else:
                     _make_kokoro_scene(text, kv, raw_f, speed=1.04)
                     a = _trim_trailing_silence(raw_f, clean_f)
@@ -607,13 +684,15 @@ def make_audio_into(pr: dict, scenes: list[dict], out_dir: Path, include_sfx: bo
                         sp = min(1.26, max(1.06, a / max(2.0, float(s.get("dur") or 4.0))))
                         _make_kokoro_scene(text, kv, raw_f, speed=sp)
                         a = _trim_trailing_silence(raw_f, clean_f)
+                    cap_wb = _project_caption_words([], cap_disp, a)
                     s["_speech_dur"] = round(a, 3)
-                    s["_words"] = []
+                    s["_words"] = cap_wb
+                    s["_caption_words"] = cap_wb
                     s["dur"] = round(max(1.25 if tight_pacing else float(s.get("dur") or 2.0), a + 0.24), 2)
                 parts.append(clean_f)
         else:
             async def _gen_all():
-                sem = asyncio.Semaphore(4)
+                sem = asyncio.Semaphore(2)
                 async def _bounded(i: int, s: dict) -> Path:
                     async with sem:
                         return await _edge_scene(i, s, out_dir / f"v{i}.wav")

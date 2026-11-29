@@ -22,11 +22,13 @@ from app import (  # noqa: E402
     hooks,
     llm,
     main,
+    motion,
     neon_clipper,
     quota,
     reframe,
     roman,
     script_writer,
+    sfx_engine,
     skill_router,
     youtube_publisher,
 )
@@ -239,6 +241,61 @@ class RegressionFixTests(unittest.TestCase):
                 src.unlink(missing_ok=True)
             for p in audio_cleaner.AUDIO_DIR.glob("unit_test_iso*"):
                 p.unlink(missing_ok=True)
+
+    def test_clean_tts_text_and_hinglish_word_projection(self):
+        cleaned = motion._clean_tts_text("[dramatic] *UPI* ने काम बदला 🔥")
+        self.assertNotIn("[dramatic]", cleaned)
+        self.assertNotIn("*", cleaned)
+        self.assertNotIn("🔥", cleaned)
+        self.assertIn("UPI", cleaned)
+
+        wb = [{"w": "UPI", "s": 0.1, "e": 0.5}, {"w": "ने", "s": 0.5, "e": 0.8}, {"w": "सिस्टम", "s": 0.8, "e": 1.3}, {"w": "बदला", "s": 1.3, "e": 1.9}]
+        exact = motion._project_caption_words(wb, "UPI ne system badla", 2.0)
+        self.assertEqual([x["w"] for x in exact], ["UPI", "ne", "system", "badla"])
+        self.assertAlmostEqual(exact[0]["s"], 0.1)
+        self.assertAlmostEqual(exact[-1]["e"], 1.9)
+
+        mismatched = motion._project_caption_words(wb, "UPI ne poora banking system hi badal diya", 2.0)
+        self.assertEqual([x["w"] for x in mismatched], ["UPI", "ne", "poora", "banking", "system", "hi", "badal", "diya"])
+        self.assertGreaterEqual(mismatched[0]["s"], 0.1)
+        self.assertLessEqual(mismatched[-1]["e"], 1.91)
+        for a, b in zip(mismatched, mismatched[1:]):
+            self.assertLessEqual(a["e"], b["s"] + 0.002)
+
+    def test_scriptwriter_director_qc_and_templates_endpoint(self):
+        client = TestClient(main.app)
+        resp = client.get("/api/scriptwriter/templates")
+        self.assertEqual(resp.status_code, 200)
+        tpls = resp.json().get("templates") or []
+        self.assertGreaterEqual(len(tpls), 10)
+        self.assertEqual(tpls[0]["id"], "auto")
+
+        plan = {"genre": "documentary_explainer", "motion_style": "vox_paper", "visual_palette_note": "Halftone paper"}
+        raw_scenes = [
+            {"dur": 4, "shot_type": "comparison", "headline": "पुरानी व्यवस्था बनाम नया तरीका", "body": "2% fee vs 0%", "say": "पुराना तरीका महंगा था", "caption": "पुराना तरीका महंगा था", "sfx": "whoosh"},
+            {"dur": 4, "shot_type": "comparison", "headline": "Step Flow", "body": "Scan -> Switch -> Bank", "say": "तीन स्टेप में पेमेंट", "caption": "", "sfx": "ping"},
+            {"dur": 4, "shot_type": "cta_funnel", "headline": "Comment GUIDE", "body": "Get free PDF", "say": "कमेंट में GUIDE लिखें", "caption": "Comment mein GUIDE likhein", "sfx": "ding"},
+        ]
+        qced = script_writer._director_qc_scenes(raw_scenes, dur=15, lang="hindi_hinglish", plan=plan, cta_keyword="GUIDE")
+        self.assertAlmostEqual(sum(s["dur"] for s in qced), 15.0, places=1)
+        # Hinglish caption & headline must not leak Devanagari
+        self.assertFalse(roman.has_devanagari(qced[0]["caption"]))
+        self.assertFalse(roman.has_devanagari(qced[0]["headline"]))
+        self.assertFalse(roman.has_devanagari(qced[1]["caption"]))
+        # Repeated comparison on middle scene must diversify to diagram_flow when body has ->
+        self.assertEqual(qced[1]["shot_type"], "diagram_flow")
+        self.assertIn("comment guide", (qced[2]["caption"] + " " + qced[2]["headline"]).lower())
+
+    def test_sfx_engine_honors_per_scene_cues(self):
+        evs = sfx_engine.motion_sfx_events([
+            {"dur": 3.0, "sfx": "rumble"},
+            {"dur": 3.0, "sfx": "click"},
+            {"dur": 3.0, "sfx": "ding"},
+        ])
+        kinds = [e["kind"] for e in evs]
+        self.assertEqual(kinds[0], "rumble")
+        self.assertIn("click", kinds)
+        self.assertIn("ding", kinds)
 
 
 if __name__ == "__main__":

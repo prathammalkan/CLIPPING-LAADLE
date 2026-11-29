@@ -310,19 +310,20 @@ def _ask(prompt: str, json_mode: bool = True, fast: bool = False, expect_list: b
     if eff_tier == "light":
         gem_pools = ["bulk", "light"]
         pref = pref_fast
-        req_timeout = 20000
+        req_timeout = 12000
     elif eff_tier == "bulk":
         gem_pools = ["bulk", "flagship"]
         pref = pref_fast
-        req_timeout = 25000
+        req_timeout = 15000
     else:
         gem_pools = ["flagship", "bulk"]
         pref = pref_primary
-        req_timeout = 45000
+        req_timeout = 24000
 
     last_err = None
     bad_g_keys: set[str] = set()
     bad_q_keys: set[str] = set()
+    transient_gem_fails = 0
 
     # 1. Try eligible Gemini / Gemma (key, model) pairs sequentially under 85%/95% free-tier caps
     if g_keys:
@@ -343,6 +344,12 @@ def _ask(prompt: str, json_mode: bool = True, fast: bool = False, expect_list: b
                     bad_g_keys.add(kid)
                 elif "Gemini blocked" in s:
                     break
+                elif any(x in s.lower() for x in ("503", "504", "500", "502", "deadline", "unavailable", "timeout", "timed out")):
+                    transient_gem_fails += 1
+                    # Failover quickly to Groq when Gemini endpoints are overloaded
+                    if q_keys and transient_gem_fails >= 3:
+                        log.warning("Gemini degraded (%d transient failures); fast failing over to Groq", transient_gem_fails)
+                        break
 
     # 2. Try eligible Groq LLM overflow (key, model) pairs sequentially under free-tier caps
     if q_keys:
