@@ -1,0 +1,45 @@
+# Environment & secrets (NEVER commit!)
+.env
+.env.local
+.env.*.local
+env.local
+*.env
+!.env.example
+
+# Sensitive cookies & credentials
+cookies.txt
+**/cookies.txt
+*cookies*.txt
+
+# Rendered videos, temp slices, and intermediate subtitle/media files
+pipeline_temp/
+*.mp4
+*.mov
+*.mkv
+*.avi
+*.webm
+*.wav
+*.mp3
+*.ass
+*.srt
+*.vtt
+*.json3
+*.part
+*.tmp
+*.log
+
+# Output creator folders (e.g. Techno Gamerz/)
+Techno Gamerz/
+
+# Python virtual environments & bytecode
+.venv/
+venv/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
